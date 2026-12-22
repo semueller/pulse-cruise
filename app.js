@@ -193,7 +193,7 @@ for (const id of ['P1', ...Object.keys(PROGRAMS)]) {
 }
 $('progBtn').onclick = () => { const open = $('progList').hidden; $('progList').hidden = !open; $('progBtn').setAttribute('aria-expanded', open); };
 function setMinutes(v) { minutes = Math.max(8, Math.min(60, v)); store.set('minutes', minutes); planChanged(); }
-function setCycles(v) { cycles = Math.max(1, Math.min(6, v)); store.set('cycles', cycles); planChanged(); }
+function setCycles(v) { cycles = Math.max(1, Math.min(15, v)); store.set('cycles', cycles); planChanged(); }
 $('minutesDown').onclick = () => setMinutes(minutes - 2);
 $('minutesUp').onclick = () => setMinutes(minutes + 2);
 $('cyclesDown').onclick = () => setCycles(cycles - 1);
