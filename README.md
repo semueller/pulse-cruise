@@ -4,6 +4,12 @@
 
 Heart rate cruise control for exercise bikes with standard Bluetooth control (FTMS). Runs in Chrome; no account, no server, no tracking.
 
+| Steady ride | Pick a program | Intervals |
+|:---:|:---:|:---:|
+| <img src="docs/steady.png" width="250" alt="Steady ride: live heart rate above a single target in zone 2, with heart rate and effort charts"> | <img src="docs/programs.png" width="250" alt="Program picker: 13 bar shapes, with the range set from zone 1 to zone 3"> | <img src="docs/intervals.png" width="250" alt="Interval ride: heart rate swinging between zone 2 and zone 4 along the dashed plan"> |
+
+Screenshots from the built-in demo with a simulated rider.
+
 - Run locally: `python3 -m http.server 8765 --bind 127.0.0.1`, then open http://localhost:8765 in Chrome.
 - On a phone, open the link above, then Chrome menu > Add to Home screen. Hosting your own copy needs HTTPS.
 - Tests: `npm test`
