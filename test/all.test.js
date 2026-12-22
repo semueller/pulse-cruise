@@ -109,7 +109,7 @@ test('stopping pedalling releases load and does not wind up', () => {
   assert.ok(r.output <= before);
 });
 test('output always inside limits', () => {
-  const log = ride(make('res16', { target: 180, ceiling: 195 }), new Rider({ rand: rng(5) }), 1500);
+  const log = ride(make('res16', { target: 180, ceiling: 195 }), new Rider({ rest: 60, gain: 0.35, rand: rng(5) }), 1500);
   assert.ok(log.every((l) => l.out >= 1 && l.out <= 16));
   assert.equal(log.at(-1).state, 'at-max');
 });

@@ -24,3 +24,16 @@ export class ConsoleSync {
     return value;
   }
 }
+
+// Notices a hung console: it keeps accepting levels and reporting data, but the brake stays put.
+// Seen on an ET 6, where cadence read exactly 78 for five minutes. Real pedalling always varies.
+export class StuckConsole {
+  constructor() { this.reset(); }
+  reset() { this.last = null; this.n = 0; this.stuck = false; }
+  report(cadence, t) {
+    if (cadence !== this.last || !(cadence > 30)) { this.last = cadence; this.since = t; this.n = 0; }
+    this.n++;
+    this.stuck = t - this.since >= 30 && this.n >= 10;
+    return this.stuck;
+  }
+}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROGRAMS, planAt, barBpm } from '../programs.js';
-import { CruiseController } from '../controller.js';
+import { StepController } from '../steps.js';
 import { Rider } from '../simulator.js';
 import { METHODS } from '../protocol.js';
 const rng = (s) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -26,10 +26,10 @@ for (const [name, cfg] of Object.entries(riders)) test(`${name} rider follows ev
   const line = [];
   for (const id of Object.keys(PROGRAMS)) for (const m of ['power', 'res16']) {
     const at = (t) => planAt(id, t, 1920, 105, 135), rider = new Rider({ ...cfg, rand: rng(11) });
-    const c = new CruiseController({ ...METHODS[m], max: m === 'power' ? 240 : 24, target: at(0).bpm, ceiling: 150 });
-    let w = 0, peak = 0, off = [], tripped = false;
+    const c = new StepController({ ...METHODS[m], max: m === 'power' ? 240 : 24, target: at(0).bpm, ceiling: 150, lo: 105, hi: 135 });
+    let key, w = 0, peak = 0, off = [], tripped = false;
     for (let t = 0; t < 1920; t++) {
-      const hr = rider.step(w), p = at(t); if (p.bpm !== c.target) c.moveTo(p.bpm);
+      const hr = rider.step(w), p = at(t); if (p.bar !== key) { key = p.bar; c.moveTo(p.bpm); }
       const o = c.update({ t, hr, hrT: t, cadence: 70 }); w = o.output * c.watts;
       peak = Math.max(peak, rider.hr); tripped ||= o.state === 'too-high';
       if (t > 600 && p.left < 40) off.push(Math.abs(rider.hr - p.bpm));

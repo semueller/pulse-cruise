@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { thresholdZones, defaultZones, validZones, zoneOf, zoneText, zoneRange, zoneMiddle } from '../zones.js';
 import { NAMES, PROGRAMS, planAt } from '../programs.js';
-import { CruiseController } from '../controller.js';
+import { StepController } from '../steps.js';
 import { Rider } from '../simulator.js';
 import { METHODS } from '../protocol.js';
 const z = defaultZones(200);
@@ -20,7 +20,7 @@ test('every program has a name', () => assert.deepEqual(Object.keys(NAMES), ['P1
 for (const [name, cfg] of Object.entries({ average: { rest: 65, gain: 0.55 }, unfit: { rest: 80, gain: 0.7, tau: 60 }, laggy: { rest: 65, gain: 0.6, tau: 70, delay: 25 } }))
   test(`zone 2 to 5 intervals stay under the limit, ${name}`, () => {
     let s = 5; const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647), at = (t) => planAt('P12', t, 1920, 120, 195).bpm;
-    const r = new Rider({ ...cfg, rand }), c = new CruiseController({ ...METHODS.res16, max: 24, target: 120, ceiling: 200 }); let w = 0, peak = 0, tops = [];
-    for (let t = 0; t < 1920; t++) { const hr = r.step(w); if (at(t) !== c.target) c.moveTo(at(t)); w = c.update({ t, hr, hrT: t, cadence: 80 }).output * 10; peak = Math.max(peak, r.hr); if (t % 240 === 239) tops.push(Math.round(r.hr)); }
+    const r = new Rider({ ...cfg, rand }), c = new StepController({ ...METHODS.res16, max: 24, target: 120, ceiling: 200, lo: 120, hi: 195 }); let key, w = 0, peak = 0, tops = [];
+    for (let t = 0; t < 1920; t++) { const hr = r.step(w); const k = Math.floor(t / 120); if (k !== key) { key = k; c.moveTo(at(t)); } w = c.update({ t, hr, hrT: t, cadence: 80 }).output * 16 + 44; peak = Math.max(peak, r.hr); if (t % 240 === 239) tops.push(Math.round(r.hr)); }
     console.log(`  ${name}: peak ${peak.toFixed(0)}, end of hard bars ${tops.join(' ')}`); assert.ok(peak < 200);
   });
