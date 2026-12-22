@@ -6,6 +6,8 @@ import { Totals, describe, saveRide, pending, clockText } from './totals.js';
 import { EVERY, wattsOnTarget } from './history.js';
 import { putCurve } from './storage.js';
 import { pastRides } from './past.js';
+import { BASES, defaultZones, validZones, zoneOf, zoneText, zoneRange, zoneMiddle } from './zones.js';
+import { PROGRAMS, NAMES, planAt, barBpm } from './programs.js';
 import { Rider } from './simulator.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,7 +48,7 @@ function warn(key, text) {
 let bike, watch, demo = null, method = null, ctl = null, sent = null, sending = false;
 let desired = null, rideStart = 0, elapsed = 0, vt = 0, lastBike = null, cadenceWorks = false, bikeInfo = {}, history = [];
 const hr = { watch: null, bike: null };
-let target = store.get('target', 125), ceiling = store.get('ceiling', 155);
+let target = store.get('target', 125), ceiling = store.get('ceiling', 200), zones = store.get('zones', null);
 const now = () => (demo ? vt : performance.now() / 1000);
 
 // Two independent sources for "the rider pressed a button on the console".
@@ -82,7 +84,7 @@ const past = pastRides({ getRides: () => rides, setRides: (r) => { rides = r; st
 function addRow() {
   if (!bin.length) return;
   const avg = (k) => { const v = bin.map((b) => b[k]).filter((x) => x !== null); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null; };
-  rows.push([Math.round(elapsed * 10) / 10, avg('hr'), target, avg('power'), avg('cadence'), bin.at(-1).effort, Math.round(totals.metres)]); bin = [];
+  rows.push([Math.round(elapsed * 10) / 10, avg('hr'), goal(), avg('power'), avg('cadence'), bin.at(-1).effort, Math.round(totals.metres)]); bin = [];
 }
 let asked = false;
 function record() {
@@ -96,9 +98,10 @@ function record() {
 }
 function showTodo() {
   const list = pending(rides), r = list[0];
-  $('todo').hidden = !r || !!ctl || !$('test').hidden;
+  const busy = !!ctl || !$('test').hidden || !$('intro').hidden;
+  $('todo').hidden = !r || busy;
   $('undoBar').hidden = !undoId || !!ctl;
-  $('past').hidden = !!ctl || !$('test').hidden; past.refresh();
+  $('past').hidden = busy; past.refresh();
   if (!r) return;
   const d = describe(r);
   $('todoWhen').textContent = new Date(r.id).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -145,19 +148,95 @@ for (const id of ['max', 'start']) $(id).onchange = () => {
   if (ctl) { ctl.max = limits.max; ctl.start = limits.start; }
   showSettings();
 };
-$('ceiling').onchange = () => { ceiling = Math.round(num('ceiling', 90, 210, ceiling)); store.set('ceiling', ceiling); setTarget(target); showSettings(); };
+$('ceiling').onchange = () => { ceiling = Math.round(num('ceiling', 90, 220, ceiling)); store.set('ceiling', ceiling); setTarget(target); showSettings(); };
 function setTarget(v) {
-  target = Math.max(70, Math.min(ceiling - 5, v)); store.set('target', target);
-  $('target').textContent = target; ctl?.setTarget(target, ceiling); draw();
+  target = Math.max(75, Math.min(ceiling - 5, v)); store.set('target', target);
+  $('target').textContent = target;
+  if (ctl && program === 'P1') ctl.setTarget(target, ceiling); else if (ctl) ctl.ceiling = ceiling; // a program follows in tick()
+  showProgram();
 }
-$('down').onclick = () => setTarget(target - 1);
+$('down').onclick = () => { anchor = null; setTarget(target - 1); };
 $('up').onclick = () => {
+  anchor = null;
   if (target + 1 > ceiling - 5) $('state').textContent = 'The target must stay 5 below your safety limit. Raise the limit in Settings.';
   setTarget(target + 1);
 };
 
+// ---------- programs ----------
+let program = store.get('program', 'P1'), easy = store.get('easy', 105), minutes = store.get('minutes', 32), progTime = 0;
+if (!PROGRAMS[program]) program = 'P1';
+const low = () => Math.min(easy, target - 5);
+const plan = (t) => planAt(program, t, minutes * 60, low(), target);
+// The heart rate to aim for right now: the steady target, or the current bar of the program.
+const goal = () => (program === 'P1' ? target : plan(progTime).bpm);
+const barsSvg = (id) => `<svg class="bars" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true">${(PROGRAMS[id] ?? Array(16).fill(3)).map((b, i) => `<rect x="${i * 4}" y="${20 - b * 4}" width="3" height="${b * 4}"/>`).join('')}</svg>`;
+function showProgram() {
+  const steady = program === 'P1', bars = PROGRAMS[program];
+  $('progName').innerHTML = `${program}, ${NAMES[program].toLowerCase()}${barsSvg(program)}`;
+  $('targetLabel').textContent = `${steady ? 'target' : 'max'}, ${zoneText(target, zones)}`;
+  $('min').textContent = low(); $('minLabel').textContent = `min, ${zoneText(low(), zones)}`;
+  $('minBox').hidden = steady; $('targets').classList.toggle('two', !steady);
+  const from = zoneOf(steady ? target : low(), zones), to = zoneOf(target, zones);
+  [...$('zones').children].forEach((b, i) => { b.setAttribute('aria-pressed', i + 1 >= from && i + 1 <= to); b.querySelector('small').textContent = i < 4 ? `${zones[i]}–${zones[i + 1] - 1}` : `${zones[4]}+`; });
+  $('zoneHint').textContent = steady ? 'Tap a zone to aim for its middle.' : anchor ? 'Tap a second zone to widen the range.' : 'Tap one zone, or two for a range.';
+  $('progSet').hidden = steady; $('minutes').value = minutes;
+  if (!steady) $('progInfo').textContent = `${barBpm(Math.min(...bars), low(), target)} to ${barBpm(Math.max(...bars), low(), target)} bpm, ${clockText((minutes * 60) / bars.length)} per bar.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. More minutes help.' : ''}`;
+  for (const b of $('progList').children) b.setAttribute('aria-pressed', b.dataset.id === program);
+  draw();
+}
+for (const id of ['P1', ...Object.keys(PROGRAMS)]) {
+  const b = document.createElement('button'); b.className = 'prog'; b.dataset.id = id; b.innerHTML = `${barsSvg(id)}${id}<small>${NAMES[id]}</small>`;
+  b.onclick = () => { program = id; store.set('program', id); $('progList').hidden = true; $('progBtn').setAttribute('aria-expanded', false); planChanged(); };
+  $('progList').append(b);
+}
+$('progBtn').onclick = () => { const open = $('progList').hidden; $('progList').hidden = !open; $('progBtn').setAttribute('aria-expanded', open); };
+$('minutes').onchange = () => { minutes = Math.round(num('minutes', 16, 120, minutes)); store.set('minutes', minutes); planChanged(); };
+// Zone buttons: one tap picks a zone, a second tap on another one stretches the range to it.
+let anchor = null;
+for (let n = 1; n <= 5; n++) {
+  const b = document.createElement('button'); b.className = 'zone'; b.innerHTML = `Z${n}<small></small>`; b.setAttribute('aria-label', `Zone ${n}`);
+  b.onclick = () => {
+    if (program === 'P1') { setTarget(zoneMiddle(n, zones)); return; }
+    const r = zoneRange(anchor ?? n, n, zones); anchor = anchor === null ? n : null;
+    setTarget(r.max); setMin(r.min);
+  };
+  $('zones').append(b);
+}
+function setMin(v) { easy = Math.max(70, Math.min(target - 5, v)); store.set('easy', easy); showProgram(); }
+$('minDown').onclick = () => { anchor = null; setMin(low() - 1); };
+$('minUp').onclick = () => { anchor = null; setMin(low() + 1); };
+
+// First run, and later from Settings: safety limit, maximum and zones.
+const zoneInputs = [...document.querySelectorAll('.z')];
+const basis = () => BASES[$('inBasis').value];
+function showBasis() { const b = basis(); $('inName').textContent = `${b.name[0].toUpperCase()}${b.name.slice(1)}, bpm`; $('inHint').textContent = b.hint; }
+function openIntro() {
+  const saved = store.get('basis', { kind: 'max', value: '' }), z = store.get('zones', null);
+  $('inCeiling').value = ceiling; $('inBasis').value = saved.kind; $('inValue').value = saved.value; showBasis();
+  zoneInputs.forEach((e, i) => { e.value = z?.[i] ?? ''; }); $('inError').textContent = ''; show('intro');
+}
+const basisValue = () => { const v = Math.round(Number($('inValue').value)), b = basis(); return v >= b.min && v <= b.max ? v : null; };
+function fillZones() { $('inError').textContent = ''; const v = basisValue(); zoneInputs.forEach((e, i) => { e.value = v ? basis().from(v)[i] : ''; }); }
+$('inValue').oninput = fillZones;
+$('inBasis').onchange = () => { $('inValue').value = ''; showBasis(); fillZones(); };
+$('inSave').onclick = () => {
+  const c = Math.round(Number($('inCeiling').value)), v = basisValue(), b = basis();
+  const z = v && [...zoneInputs.map((e) => Math.round(Number(e.value))), b.from(v)[5]];
+  const bad = !(c >= 90 && c <= 220) ? 'Enter a safety limit between 90 and 220.' : !v ? `Enter your ${b.name}, between ${b.min} and ${b.max}.` : !validZones(z) ? 'Each zone must start above the one before.' : '';
+  $('inError').textContent = bad; if (bad) { if (bad.startsWith('Each')) $('inZones').open = true; return; }
+  ceiling = c; zones = z; store.set('ceiling', c); store.set('zones', z); store.set('basis', { kind: $('inBasis').value, value: v });
+  setTarget(target); showSettings(); show(method ? 'ride' : 'setup');
+};
+$('editHr').onclick = () => { if (!ctl) openIntro(); };
+
+// A different plan means a new ride; the stopped one is already saved.
+function planChanged() {
+  if (paused) { paused = null; history = []; elapsed = 0; $('go').textContent = 'Start'; $('fresh').hidden = true; $('state').textContent = 'Ready when you are.'; }
+  progTime = 0; showProgram();
+}
+
 // ---------- connecting ----------
-function show(id) { for (const s of ['setup', 'test', 'ride']) $(s).hidden = s !== id; $('settings').hidden = id !== 'ride'; showTodo(); }
+function show(id) { for (const s of ['intro', 'setup', 'test', 'ride']) $(s).hidden = s !== id; $('settings').hidden = id !== 'ride'; showTodo(); }
 const cancelled = (e) => e.name === 'NotFoundError' && /cancel|chooser/i.test(e.message);
 
 async function connectBike(all) {
@@ -245,18 +324,20 @@ let paused = null; // a stopped ride that can be continued
 function start(fromBike = false) {
   if (paused) {
     ctl = paused.ctl; rideStart += now() - paused.at;
-    Object.assign(ctl, { max: limits.max, start: limits.start }); ctl.setTarget(target, ceiling); ctl.resume(); totals.resume();
+    Object.assign(ctl, { max: limits.max, start: limits.start }); ctl.setTarget(goal(), ceiling); ctl.resume(); totals.resume();
   } else {
-    ctl = new CruiseController({ ...METHODS[method], ...limits, target, ceiling });
+    progTime = 0; ctl = new CruiseController({ ...METHODS[method], ...limits, target: goal(), ceiling });
     rideStart = now(); elapsed = 0; history = [];
-    ride = { id: Date.now() }; totals = new Totals(); rows = []; bin = [];
+    ride = { id: Date.now(), ...(program !== 'P1' && { program }) }; totals = new Totals(); rows = []; bin = [];
   }
   paused = null; sent = null; undoId = null; keepAwake(); showTodo();
   if (bike) { bike.riding = true; if (!fromBike) bike.start().catch((e) => log(`start: ${e.message}`)); }
+  anchor = null; $('editHr').disabled = true; $('picker').hidden = true; lastTick = now();
   $('go').textContent = 'Stop'; $('go').classList.add('quiet'); $('fresh').hidden = true; $('retest').disabled = true;
 }
 async function stop(fromBike = false) {
   paused = { ctl, at: now() }; ctl = null; addRow(); record(); showTodo(); wake?.release?.(); wake = null; warn('cmd');
+  $('editHr').disabled = false; $('picker').hidden = false; $('planNow').hidden = true;
   $('retest').disabled = false; $('go').textContent = 'Continue'; $('go').classList.remove('quiet'); $('fresh').hidden = false;
   $('state').textContent = fromBike ? 'Stopped from the bike.' : 'Stopped. Bike set to easy.';
   if (bike) bike.riding = false;
@@ -296,10 +377,18 @@ async function push(v) {
 function tick() {
   if (demo) demoStep();
   const r = reading(), t = now();
-  $('hr').textContent = r ? r.v : '--'; $('hrSource').textContent = r ? r.from : '';
+  $('hr').textContent = r ? r.v : '--'; $('hrSource').textContent = r ? `${r.from}, ${zoneText(r.v, zones)}` : '';
   if (ctl) {
     // Some consoles go silent when you stop, so silence counts as not pedalling.
     const cadence = !cadenceWorks ? undefined : t - lastBike > 5 ? 0 : bikeInfo.cadence;
+    if (program !== 'P1') {
+      if (ctl.state !== 'not-pedalling') progTime += Math.max(0, t - lastTick); // the program waits while you do
+      const p = plan(progTime);
+      if (p.bpm !== ctl.target) ctl.moveTo(p.bpm);
+      $('planNow').hidden = false;
+      $('planNow').textContent = p.done ? `Program finished. Holding ${p.bpm} bpm until you stop.` : `Now ${p.bpm} bpm, ${zoneText(p.bpm, zones)}. Bar ${p.bar} of ${p.of}, next in ${clockText(Math.ceil(p.left))}.`;
+    }
+    lastTick = t;
     const o = ctl.update({ t, hr: r?.v, hrT: r?.t, cadence });
     elapsed = t - rideStart; push(o.output); totals.add('level', o.output, t);
     const live = lastBike !== null && t - lastBike < 5;
@@ -307,7 +396,7 @@ function tick() {
     if (elapsed - (rows.at(-1)?.[0] ?? 0) >= EVERY - 0.5) addRow(); // half a second of timer slack
     if (t - lastSave > 15) { lastSave = t; record(); } // survives a closed tab
     if (t > noticeUntil || o.state === 'too-high') $('state').textContent = SAY[o.state];
-    history.push({ t: elapsed, hr: r?.v ?? null, u: o.output });
+    history.push({ t: elapsed, hr: r?.v ?? null, u: o.output, g: ctl.target });
     if (history.length > 7200) history.shift();
     $('effort').textContent = `${o.output} ${METHODS[method].unit}`;
     draw();
@@ -317,7 +406,7 @@ function tick() {
   $('cadence').textContent = fresh && bikeInfo.cadence !== undefined ? Math.round(bikeInfo.cadence) : '--';
   $('time').textContent = clockText(elapsed);
 }
-let timer = setInterval(tick, 1000), lastSave = 0;
+let timer = setInterval(tick, 1000), lastSave = 0, lastTick = 0;
 
 // Two strips on one time axis: heart rate with its target line, effort below.
 function draw() {
@@ -325,11 +414,17 @@ function draw() {
   if (!w) return;
   c.width = w * k; c.height = h * k;
   const g = c.getContext('2d'); g.scale(k, k); g.font = '12px system-ui'; g.textBaseline = 'middle';
-  const left = 34, split = 128, span = Math.max(300, elapsed), X = (t) => left + (t / span) * (w - left);
+  const left = 34, split = 128, ahead = program === 'P1' ? 0 : Math.max(0, minutes * 60 - progTime), span = Math.max(300, elapsed + ahead), X = (t) => left + (t / span) * (w - left);
   const seen = history.map((p) => p.hr).filter(Boolean);
-  const lo = Math.min(target - 25, ...seen) - 3, hi = Math.max(target + 12, ...seen) + 3, Y = (v) => split - 10 - ((v - lo) / (hi - lo)) * (split - 18);
-  g.strokeStyle = '#ffc857'; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(left, Y(target)); g.lineTo(w, Y(target)); g.stroke(); g.setLineDash([]);
-  g.fillStyle = '#ffc857'; g.fillText(target, 0, Y(target));
+  // Goal line: what was asked so far, then what is still to come.
+  const goals = history.map((p) => [p.t, p.g]);
+  if (program === 'P1') goals.push([elapsed, target], [span, target]);
+  else { for (let t = progTime; t < minutes * 60; t += 5) goals.push([elapsed + t - progTime, plan(t).bpm]); }
+  const lo = Math.min(target - 25, low() - 5, ...seen) - 3, hi = Math.max(target + 12, ...seen) + 3, Y = (v) => split - 10 - ((v - lo) / (hi - lo)) * (split - 18);
+  g.strokeStyle = '#ffc857'; g.setLineDash([5, 5]); g.beginPath();
+  goals.forEach(([t, b], i) => { if (i) g.lineTo(X(t), Y(goals[i - 1][1])); g[i ? 'lineTo' : 'moveTo'](X(t), Y(b)); });
+  g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#ffc857'; g.fillText(target, 0, Y(target)); if (program !== 'P1') g.fillText(low(), 0, Y(low()));
   g.strokeStyle = '#eef5f1'; g.lineWidth = 2; g.beginPath(); let pen = false;
   for (const p of history) { if (p.hr === null) { pen = false; continue; } g[pen ? 'lineTo' : 'moveTo'](X(p.t), Y(p.hr)); pen = true; }
   g.stroke();
@@ -353,5 +448,5 @@ function demoStep() {
   vt += 1; const watts = sent ?? 25;
   onBikeData({ hr: demo.step(watts), power: watts, cadence: 70 });
 }
-draw(); showTodo();
+if (validZones(zones)) { showProgram(); showTodo(); } else { zones = defaultZones(200); showProgram(); openIntro(); } // the numbers in between are never used before setup is saved
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js');

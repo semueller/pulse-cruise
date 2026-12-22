@@ -8,9 +8,13 @@ Heart rate cruise control for exercise bikes with standard Bluetooth control (FT
 - On a phone, open the link above, then Chrome menu > Add to Home screen. Hosting your own copy needs HTTPS.
 - Tests: `npm test`
 
-`protocol.js` message formats · `controller.js` heart rate control · `ble.js` connections · `app.js` interface · `totals.js` ride summary · `history.js` trend and CSV · `past.js`, `charts.js`, `storage.js` past rides · `simulator.js` demo and test rider
+`protocol.js` message formats · `controller.js` heart rate control · `programs.js` training programs · `zones.js` heart rate zones · `ble.js` connections · `app.js` interface · `totals.js` ride summary · `history.js` trend and CSV · `past.js`, `charts.js`, `storage.js` past rides · `simulator.js` demo and test rider
 
 Tested on a Christopeit ET 6: effort control, console level changes and start/stop sync both ways. Its Reset button does nothing while Bluetooth is connected.
+
+## Programs
+
+P1 holds one heart rate. P2 to P13 are the shapes printed on the ET 6 console, with each bar read as a heart rate between your min and max instead of a resistance. Pick the range directly or by zone; zones are worked out from lactate threshold or maximum heart rate and can be edited to match the watch.
 
 ## Your data
 

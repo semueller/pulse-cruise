@@ -3,19 +3,21 @@ export const EVERY = 5; // seconds between saved rows
 // One saved row: [seconds, heart rate, target, watts, cadence, effort set, metres]; null = no reading.
 export const [T, HR, TARGET, WATTS, CADENCE, EFFORT, METRES] = [0, 1, 2, 3, 4, 5, 6];
 
-const RULES = { band: 3, settle: 60, gap: 15, most: 1200, least: 300 };
+const RULES = { band: 3, settle: 60, settleNew: 180, gap: 15, most: 1200, least: 300 };
 
 // Average watts while heart rate sits on target. To keep rides comparable, each stretch on target
 // skips its first minute (heart rate lags effort), and only the first 20 minutes count (heart rate
-// drifts up on long rides, which would make them look worse).
+// drifts up on long rides, which would make them look worse). After a change of target it takes
+// three minutes, so the short bars of a program never count but its long plateaus do.
 export function wattsOnTarget(rows) {
-  const by = new Map(); let since = null, prev = null;
+  const by = new Map(); let since = null, prev = null, changed = -Infinity;
   for (const r of rows) {
     const ok = r[HR] !== null && r[WATTS] > 0 && Math.abs(r[HR] - r[TARGET]) <= RULES.band;
+    if (prev && r[TARGET] !== prev[TARGET]) changed = r[T];
     const joined = prev && r[T] - prev[T] <= RULES.gap && r[TARGET] === prev[TARGET];
     if (!ok) since = null;
     else if (since === null || !joined) since = r[T];
-    else if (r[T] - since > RULES.settle) {
+    else if (r[T] - since > RULES.settle && r[T] - changed > RULES.settleNew) {
       const s = by.get(r[TARGET]) ?? { sum: 0, seconds: 0 }, dt = r[T] - prev[T];
       if (s.seconds < RULES.most) { s.sum += r[WATTS] * dt; s.seconds += dt; }
       by.set(r[TARGET], s);
@@ -38,7 +40,7 @@ export function trends(rides) {
   return out;
 }
 
-const COLS = ['ride_start', 'elapsed_s', 'heart_rate_bpm', 'target_bpm', 'power_w', 'cadence_rpm', 'effort_set', 'distance_m', 'effort_unit'];
+const COLS = ['ride_start', 'elapsed_s', 'heart_rate_bpm', 'target_bpm', 'power_w', 'cadence_rpm', 'effort_set', 'distance_m', 'effort_unit', 'program'];
 const cell = (v) => (v === null || v === undefined ? '' : String(Math.round(v * 10) / 10));
 
 // One line per saved row. Rides without a curve get a single line holding their totals.
@@ -47,7 +49,7 @@ export function toCsv(rides, curves) {
   for (const r of [...rides].sort((a, b) => a.id - b.id)) {
     const c = curves.get(r.id), start = new Date(r.id).toISOString();
     const rows = c?.rows.length ? c.rows : [[r.seconds, null, null, r.power, null, r.level, r.metres]];
-    for (const row of rows) lines.push([start, ...row.map(cell), c?.unit ?? (r.level === null ? '' : 'level')].join(','));
+    for (const row of rows) lines.push([start, ...row.map(cell), c?.unit ?? (r.level === null ? '' : 'level'), r.program ?? ''].join(','));
   }
   return `${lines.join('\n')}\n`;
 }
@@ -59,20 +61,20 @@ export function fromCsv(text) {
   const sep = (lines[0] ?? '').includes(';') ? ';' : ','; // a German Excel saves with semicolons
   const split = (l) => l.split(sep).map((x) => x.trim().replace(/^"|"$/g, ''));
   const head = split(lines[0] ?? ''), at = COLS.map((c) => head.indexOf(c));
-  if (at.includes(-1)) throw new Error('This is not a Pulse Cruise export.');
+  if (at.slice(0, 9).includes(-1)) throw new Error('This is not a Pulse Cruise export.');
   const found = new Map();
   for (const l of lines.slice(1)) {
     const f = split(l), id = Date.parse(f[at[0]]);
     const n = at.slice(1, 8).map((i) => { const s = f[i] ?? '', v = Number(sep === ';' ? s.replace(',', '.') : s); return s === '' || !Number.isFinite(v) ? null : v; });
     if (!Number.isFinite(id) || n[T] === null) continue;
-    const g = found.get(id) ?? { unit: ['W', 'level', '%'].includes(f[at[8]]) ? f[at[8]] : '', rows: [] };
+    const g = found.get(id) ?? { unit: ['W', 'level', '%'].includes(f[at[8]]) ? f[at[8]] : '', program: /^P\d+$/.test(f[at[9]]) ? f[at[9]] : null, rows: [] };
     g.rows.push(n); found.set(id, g);
   }
-  return [...found].map(([id, { unit, rows }]) => {
+  return [...found].map(([id, { unit, program, rows }]) => {
     rows.sort((a, b) => a[T] - b[T]);
     const last = rows.at(-1);
     return {
-      ride: { id, seconds: last[T], metres: last[METRES] ?? 0, power: mean(rows, WATTS), level: unit === 'level' ? mean(rows, EFFORT) : null, trend: wattsOnTarget(rows), entered: true },
+      ride: { id, seconds: last[T], metres: last[METRES] ?? 0, power: mean(rows, WATTS), level: unit === 'level' ? mean(rows, EFFORT) : null, trend: wattsOnTarget(rows), entered: true, ...(program && { program }) },
       curve: rows.length > 1 ? { unit, rows } : null,
     };
   });

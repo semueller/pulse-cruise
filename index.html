@@ -28,6 +28,27 @@
   </section>
   <p id="undoBar" class="hint" hidden>Marked as entered. <button id="undo" class="link">Undo</button></p>
 
+  <section id="intro" hidden>
+    <h1>Your heart rate</h1>
+    <p>Used for the safety limit and your training zones. Stays on this device.</p>
+    <label>Safety limit, bpm <input id="inCeiling" type="number" inputmode="numeric" min="90" max="220"></label>
+    <p class="hint">At this heart rate the bike drops to its easiest setting straight away. Targets stay at least 5 below it.</p>
+    <label>Zones based on <select id="inBasis"><option value="max">Maximum</option><option value="lt">Lactate threshold</option></select></label>
+    <label><span id="inName"></span> <input id="inValue" type="number" inputmode="numeric"></label>
+    <p id="inHint" class="hint"></p>
+    <details id="inZones">
+      <summary>Zones: check against your watch</summary>
+      <p class="hint">Worked out from the number above. If your watch shows other zones, enter where each one starts.</p>
+      <label>Zone 1 from <input class="z" type="number" inputmode="numeric"></label>
+      <label>Zone 2 from <input class="z" type="number" inputmode="numeric"></label>
+      <label>Zone 3 from <input class="z" type="number" inputmode="numeric"></label>
+      <label>Zone 4 from <input class="z" type="number" inputmode="numeric"></label>
+      <label>Zone 5 from <input class="z" type="number" inputmode="numeric"></label>
+    </details>
+    <p id="inError" class="err" role="alert"></p>
+    <button id="inSave" class="big">Save</button>
+  </section>
+
   <section id="setup">
     <h1>Pulse Cruise</h1>
     <p class="lead">Set a heart rate. The bike adjusts itself to keep you there.</p>
@@ -50,10 +71,28 @@
       <div class="unit">bpm <span id="hrSource"></span></div>
     </div>
     <p id="state" class="state" role="status">Ready when you are.</p>
-    <div class="target">
-      <button id="down" aria-label="Lower target">−</button>
-      <div><span id="target">125</span><small>target bpm</small></div>
-      <button id="up" aria-label="Raise target">+</button>
+    <div id="zones" class="zones" role="group" aria-label="Heart rate zones"></div>
+    <p id="zoneHint" class="hint"></p>
+    <div id="targets" class="targets">
+      <div class="target" id="minBox">
+        <button id="minDown" aria-label="Lower minimum">−</button>
+        <div><span id="min">105</span><small id="minLabel"></small></div>
+        <button id="minUp" aria-label="Raise minimum">+</button>
+      </div>
+      <div class="target">
+        <button id="down" aria-label="Lower target">−</button>
+        <div><span id="target">125</span><small id="targetLabel"></small></div>
+        <button id="up" aria-label="Raise target">+</button>
+      </div>
+    </div>
+    <p id="planNow" class="read" hidden></p>
+    <div id="picker">
+      <button id="progBtn" class="pick" aria-expanded="false" aria-controls="progList"><span>Program</span><span id="progName"></span></button>
+      <div id="progList" class="progs" hidden></div>
+      <div id="progSet" hidden>
+        <label>Length, minutes <input id="minutes" type="number" inputmode="numeric" min="16" max="120"></label>
+        <p id="progInfo" class="hint"></p>
+      </div>
     </div>
     <button id="go" class="big">Start</button>
     <button id="fresh" class="link" hidden>Start a new ride instead</button>
@@ -69,10 +108,11 @@
 
   <details id="settings" hidden>
     <summary>Settings</summary>
-    <label>Safety limit, bpm <input id="ceiling" type="number" inputmode="numeric" min="90" max="210"></label>
+    <label>Safety limit, bpm <input id="ceiling" type="number" inputmode="numeric" min="90" max="220"></label>
     <p class="hint">At this heart rate the bike drops to its easiest setting straight away.</p>
     <label><span>Hardest effort, <span class="u"></span></span> <input id="max" type="number" inputmode="decimal"></label>
     <label><span>Starting effort, <span class="u"></span></span> <input id="start" type="number" inputmode="decimal"></label>
+    <button id="editHr" class="link">Heart rate zones</button>
     <p id="methodText" class="hint"></p>
     <button id="retest" class="link">Repeat the control test</button>
   </details>

@@ -41,7 +41,7 @@ export function describe(ride, locale) {
   const level = ride.level !== null ? `level ${n(ride.level, 1)}` : null;
   return {
     km,
-    line: [clockText(ride.seconds), speed, power, level].filter(Boolean).join(' · '),
+    line: [ride.program, clockText(ride.seconds), speed, power, level].filter(Boolean).join(' · '),
     note: [power && `Average power ${power}`, level && `average resistance ${level}`].filter(Boolean).join(', '),
   };
 }

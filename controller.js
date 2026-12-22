@@ -14,6 +14,10 @@ const T = {
   hrStale: 10,     // s without a reading: hold
   hrLost: 20,      // s without a reading: ease off
   minCadence: 30,
+  // When a program moves to its next bar:
+  jump: 1.4,       // W added at once per bpm of change; about right for a fit rider, cautious for others
+  jumpRate: 1.5,   // W/s allowed while that change is being made
+  follow: 50,      // s heart rate typically needs; the error is measured against this expected curve
 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -28,7 +32,14 @@ export class CruiseController {
     this.lastHrT = null; this.tripped = false; this.stopped = false; this.state = 'starting';
   }
 
-  setTarget(target, ceiling) { this.target = target; this.ceiling = ceiling; }
+  setTarget(target, ceiling) { this.target = target; this.ceiling = ceiling; this.ref = null; }
+
+  // A planned change (next bar of a program): move the effort now and give heart rate time to follow.
+  moveTo(target) {
+    this.ref ??= this.target;
+    this.extra = (this.extra ?? 0) + (target - this.target) * T.jump;
+    this.target = target;
+  }
 
   // The rider set the effort on the bike: carry on from there instead of overriding it.
   adopt(value) {
@@ -40,6 +51,7 @@ export class CruiseController {
   // Continue after a break: a little easier, and forget readings from before it.
   resume() {
     this.u = Math.max(this.min * this.watts, Math.min(this.u, this.max * this.watts) * 0.8);
+    this.ref = null; this.extra = 0;
     this.base = this.filtered = this.lastT = this.lastHrT = null; this.hist = []; this.stopped = false;
   }
 
@@ -70,7 +82,7 @@ export class CruiseController {
     // Not pedalling: go easy, so restarting never means pushing against a heavy crank.
     if (cadence !== undefined && cadence < T.minCadence) {
       if (!this.stopped) { this.stopped = true; this.resumeW = this.u * 0.8; }
-      this.base = null;
+      this.base = null; this.extra = 0;
       return this.emit(Math.min(this.u, startW), 'not-pedalling', true);
     }
     if (this.stopped) { this.stopped = false; this.u = clamp(this.resumeW, lo, hi); }
@@ -83,11 +95,20 @@ export class CruiseController {
     const [t0, f0] = this.hist[0];
     const slope = t - t0 >= 5 ? (this.filtered - f0) / (t - t0) : 0;
     const pred = this.filtered + slope * T.lookahead;
-    const e = this.target - pred;
+    if (this.ref != null) {
+      this.ref += (this.target - this.ref) * (1 - Math.exp(-dt / T.follow));
+      if (Math.abs(this.target - this.ref) < 0.5) this.ref = null;
+    }
+    const e = (this.ref ?? this.target) - pred;
     const p = T.kp * clamp(e, -T.pMax, T.pMax);
     if (this.base === null) this.base = this.u - p;
     const i = Math.abs(e) < 1 ? 0 : T.ki * clamp(e, -T.iMax, T.iMax) * dt;
     const want = this.base + p;
+    if (this.extra) {
+      const d = clamp(this.extra, -T.jumpRate * dt, T.jumpRate * dt), before = this.u;
+      this.u = clamp(this.u + d, lo, hi); this.base = clamp(this.base + d, lo - T.kp * T.pMax, hi + T.kp * T.pMax);
+      this.extra = this.u === before ? 0 : this.extra - d;
+    }
     // Only integrate while the effort can actually follow (no wind-up at the limits).
     if ((i > 0 && want < hi) || (i < 0 && want > lo)) this.base += i;
     this.u = clamp(this.u + clamp(this.base + p - this.u, -T.down * dt, T.up * dt), lo, hi);
