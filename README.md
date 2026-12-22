@@ -1,9 +1,11 @@
 # Pulse Cruise
 
+**Open the app: https://semueller.github.io/pulse-cruise/** (Chrome on Android or desktop)
+
 Heart rate cruise control for exercise bikes with standard Bluetooth control (FTMS). Runs in Chrome; no account, no server, no tracking.
 
 - Run locally: `python3 -m http.server 8765 --bind 127.0.0.1`, then open http://localhost:8765 in Chrome.
-- On a phone it must be served over HTTPS (any static host). Then Chrome menu > Add to Home screen.
+- On a phone, open the link above, then Chrome menu > Add to Home screen. Hosting your own copy needs HTTPS.
 - Tests: `npm test`
 
 `protocol.js` message formats · `controller.js` heart rate control · `ble.js` connections · `app.js` interface · `totals.js` ride summary · `simulator.js` demo and test rider
