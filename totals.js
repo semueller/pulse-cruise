@@ -48,6 +48,6 @@ export function describe(ride, locale) {
 
 // Finished rides wait here until the rider has entered them in Garmin Connect.
 export function saveRide(rides, ride) {
-  return ride.seconds < 60 ? rides : [ride, ...rides.filter((r) => r.id !== ride.id)].slice(0, 30);
+  return ride.seconds < 60 ? rides : [ride, ...rides.filter((r) => r.id !== ride.id)];
 }
 export const pending = (rides) => rides.filter((r) => !r.entered);

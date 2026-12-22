@@ -1,6 +1,6 @@
 // Network first, so updates arrive at once; the saved copy lets the app open offline.
-const CACHE = 'pulse-cruise-7';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'ble.js', 'protocol.js', 'controller.js', 'sync.js', 'totals.js', 'simulator.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'pulse-cruise-8';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'ble.js', 'protocol.js', 'controller.js', 'sync.js', 'totals.js', 'history.js', 'storage.js', 'charts.js', 'past.js', 'simulator.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {

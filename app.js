@@ -3,6 +3,9 @@ import { CruiseController } from './controller.js';
 import { Bike, Watch } from './ble.js';
 import { ConsoleSync } from './sync.js';
 import { Totals, describe, saveRide, pending, clockText } from './totals.js';
+import { EVERY, wattsOnTarget } from './history.js';
+import { putCurve } from './storage.js';
+import { pastRides } from './past.js';
 import { Rider } from './simulator.js';
 
 const $ = (id) => document.getElementById(id);
@@ -73,17 +76,29 @@ function reading() {
 }
 
 // ---------- rides to enter in Garmin Connect ----------
-let rides = store.get('rides', []), ride = null, totals = null, undoId = null;
+let rides = store.get('rides', []), ride = null, totals = null, undoId = null, rows = [], bin = [];
+const past = pastRides({ getRides: () => rides, setRides: (r) => { rides = r; store.set('rides', r); }, store });
+// Averages the readings since the last row into one saved row.
+function addRow() {
+  if (!bin.length) return;
+  const avg = (k) => { const v = bin.map((b) => b[k]).filter((x) => x !== null); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null; };
+  rows.push([Math.round(elapsed * 10) / 10, avg('hr'), target, avg('power'), avg('cadence'), bin.at(-1).effort, Math.round(totals.metres)]); bin = [];
+}
+let asked = false;
 function record() {
   if (!ride || demo) return;
   const level = METHODS[method].unit === 'level' ? totals.average('level') : null;
-  rides = saveRide(rides, { ...ride, seconds: elapsed, metres: totals.metres, power: totals.average('power'), level, entered: false });
+  rides = saveRide(rides, { ...ride, seconds: elapsed, metres: totals.metres, power: totals.average('power'), level, trend: wattsOnTarget(rows), entered: false });
   store.set('rides', rides);
+  if (elapsed < 60) return;
+  putCurve(ride.id, { unit: METHODS[method].unit, rows }).catch((e) => log(`saving the ride: ${e.message}`));
+  if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => {}); } // ask Chrome not to clear it
 }
 function showTodo() {
   const list = pending(rides), r = list[0];
   $('todo').hidden = !r || !!ctl || !$('test').hidden;
   $('undoBar').hidden = !undoId || !!ctl;
+  $('past').hidden = !!ctl || !$('test').hidden; past.refresh();
   if (!r) return;
   const d = describe(r);
   $('todoWhen').textContent = new Date(r.id).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -234,14 +249,14 @@ function start(fromBike = false) {
   } else {
     ctl = new CruiseController({ ...METHODS[method], ...limits, target, ceiling });
     rideStart = now(); elapsed = 0; history = [];
-    ride = { id: Date.now() }; totals = new Totals();
+    ride = { id: Date.now() }; totals = new Totals(); rows = []; bin = [];
   }
   paused = null; sent = null; undoId = null; keepAwake(); showTodo();
   if (bike) { bike.riding = true; if (!fromBike) bike.start().catch((e) => log(`start: ${e.message}`)); }
   $('go').textContent = 'Stop'; $('go').classList.add('quiet'); $('fresh').hidden = true; $('retest').disabled = true;
 }
 async function stop(fromBike = false) {
-  paused = { ctl, at: now() }; ctl = null; record(); showTodo(); wake?.release?.(); wake = null; warn('cmd');
+  paused = { ctl, at: now() }; ctl = null; addRow(); record(); showTodo(); wake?.release?.(); wake = null; warn('cmd');
   $('retest').disabled = false; $('go').textContent = 'Continue'; $('go').classList.remove('quiet'); $('fresh').hidden = false;
   $('state').textContent = fromBike ? 'Stopped from the bike.' : 'Stopped. Bike set to easy.';
   if (bike) bike.riding = false;
@@ -287,6 +302,9 @@ function tick() {
     const cadence = !cadenceWorks ? undefined : t - lastBike > 5 ? 0 : bikeInfo.cadence;
     const o = ctl.update({ t, hr: r?.v, hrT: r?.t, cadence });
     elapsed = t - rideStart; push(o.output); totals.add('level', o.output, t);
+    const live = lastBike !== null && t - lastBike < 5;
+    bin.push({ hr: r?.v ?? null, power: live ? bikeInfo.power ?? null : null, cadence: live ? bikeInfo.cadence ?? null : null, effort: o.output });
+    if (elapsed - (rows.at(-1)?.[0] ?? 0) >= EVERY - 0.5) addRow(); // half a second of timer slack
     if (t - lastSave > 15) { lastSave = t; record(); } // survives a closed tab
     if (t > noticeUntil || o.state === 'too-high') $('state').textContent = SAY[o.state];
     history.push({ t: elapsed, hr: r?.v ?? null, u: o.output });

@@ -76,6 +76,24 @@
     <p id="methodText" class="hint"></p>
     <button id="retest" class="link">Repeat the control test</button>
   </details>
+  <details id="past">
+    <summary>Past rides</summary>
+    <p id="pastNone" class="hint">Your rides will appear here.</p>
+    <div id="trend" hidden>
+      <h2 id="trendTitle"></h2>
+      <div id="trendPick" class="chips" role="group" aria-label="Heart rate"></div>
+      <p id="trendRead" class="read" aria-live="polite"></p>
+      <div id="trendChart" class="chart"></div>
+      <p class="hint">Average power while within 3 beats of your target. More watts at the same heart rate means you are getting fitter. Leaves out the first minute on target and counts at most 20 minutes.</p>
+    </div>
+    <p id="noTrend" class="hint" hidden>The fitness trend starts after a ride with about 6 minutes on target.</p>
+    <div id="pastList"></div>
+    <button id="pastAll" class="link" hidden></button>
+    <div class="row"><button id="export" class="big quiet">Export CSV</button><button id="import" class="big quiet">Import CSV</button></div>
+    <input id="importFile" type="file" accept=".csv,text/csv" hidden>
+    <p id="pastMsg" class="hint" role="status"></p>
+    <p id="exported" class="hint"></p>
+  </details>
   <details id="diag">
     <summary>Diagnostics</summary>
     <p class="hint">A record of what the bike says over Bluetooth. It stays on this device unless you copy it.</p>

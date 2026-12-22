@@ -29,3 +29,9 @@ pre { font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; whit
 #todo .hint { margin: 4px 0; } #todo p { margin: 0 0 12px; } #todo .row { margin-top: 12px; } #todo .quiet { background: none; font-size: 17px; min-height: 52px; }
 .km { font-size: 44px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #todo:not([hidden]) ~ #setup h1 { margin-top: 24px; }
+#past h2 { font-size: 22px; margin: 8px 0; } .read { margin: 8px 0; font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; } .chip { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; } .chip[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+details.past { margin: 0; } details.past summary { display: flex; justify-content: space-between; gap: 12px; } details.past p { margin: 0 0 8px; } .right { color: var(--dim); }
+.chart svg { display: block; touch-action: pan-y; } .chart text { fill: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--line); } .chart .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; } .chart .goal { fill: none; stroke: var(--go); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.chart .dot { fill: var(--ink); stroke: var(--bg); stroke-width: 2; } .chart .dot.on { fill: var(--go); r: 6.5px; } .chart .cross { stroke: var(--dim); } .chart .cross[hidden] { display: none; }
