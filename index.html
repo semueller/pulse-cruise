@@ -90,8 +90,18 @@
       <button id="progBtn" class="pick" aria-expanded="false" aria-controls="progList"><span>Program</span><span id="progName"></span></button>
       <div id="progList" class="progs" hidden></div>
       <div id="progSet" hidden>
-        <label class="slide"><span>One cycle</span><output id="minutesOut"></output><input id="minutes" type="range" min="8" max="60" step="2"></label>
-        <label class="slide"><span>Cycles</span><output id="cyclesOut"></output><input id="cycles" type="range" min="1" max="6" step="1"></label>
+        <div class="targets two">
+          <div class="target">
+            <button id="minutesDown" aria-label="Shorter cycle">−</button>
+            <div><span id="minutesOut"></span><small>min per cycle</small></div>
+            <button id="minutesUp" aria-label="Longer cycle">+</button>
+          </div>
+          <div class="target">
+            <button id="cyclesDown" aria-label="Fewer cycles">−</button>
+            <div><span id="cyclesOut"></span><small id="cyclesLabel"></small></div>
+            <button id="cyclesUp" aria-label="More cycles">+</button>
+          </div>
+        </div>
         <p class="total"><span>Whole workout</span><span id="totalOut"></span></p>
         <p id="progInfo" class="hint"></p>
       </div>

@@ -1,6 +1,6 @@
 // Network first, always asking the server whether a file changed (GitHub Pages lets browsers reuse
 // files for 10 minutes, which would mix old and new ones); the saved copy lets the app open offline.
-const CACHE = 'pulse-cruise-12';
+const CACHE = 'pulse-cruise-13';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'ble.js', 'protocol.js', 'controller.js', 'sync.js', 'totals.js', 'history.js', 'programs.js', 'zones.js', 'storage.js', 'charts.js', 'past.js', 'simulator.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()

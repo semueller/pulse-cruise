@@ -180,8 +180,8 @@ function showProgram() {
   const from = zoneOf(steady ? target : low(), zones), to = zoneOf(target, zones);
   [...$('zones').children].forEach((b, i) => { b.setAttribute('aria-pressed', i + 1 >= from && i + 1 <= to); b.querySelector('small').textContent = i < 4 ? `${zones[i]}–${zones[i + 1] - 1}` : `${zones[4]}+`; });
   $('zoneHint').textContent = steady ? 'Tap a zone to aim for its middle.' : anchor ? 'Tap a second zone to widen the range.' : 'Tap one zone, or two for a range.';
-  $('progSet').hidden = steady; $('minutes').value = minutes; $('cycles').value = cycles;
-  $('minutesOut').textContent = `${minutes} min`; $('cyclesOut').textContent = cycles; $('totalOut').textContent = minutes * cycles < 60 ? `${minutes * cycles} min` : `${Math.floor((minutes * cycles) / 60)} h ${(minutes * cycles) % 60} min`;
+  $('progSet').hidden = steady;
+  $('minutesOut').textContent = minutes; $('cyclesOut').textContent = cycles; $('cyclesLabel').textContent = cycles === 1 ? 'cycle' : 'cycles'; $('totalOut').textContent = minutes * cycles < 60 ? `${minutes * cycles} min` : `${Math.floor((minutes * cycles) / 60)} h ${(minutes * cycles) % 60} min`;
   if (!steady) $('progInfo').textContent = `${barBpm(Math.min(...bars), low(), target)} to ${barBpm(Math.max(...bars), low(), target)} bpm, ${clockText((minutes * 60) / bars.length)} per bar.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
   for (const b of $('progList').children) b.setAttribute('aria-pressed', b.dataset.id === program);
   draw();
@@ -192,8 +192,21 @@ for (const id of ['P1', ...Object.keys(PROGRAMS)]) {
   $('progList').append(b);
 }
 $('progBtn').onclick = () => { const open = $('progList').hidden; $('progList').hidden = !open; $('progBtn').setAttribute('aria-expanded', open); };
-$('cycles').oninput = () => { cycles = num('cycles', 1, 6, cycles); store.set('cycles', cycles); planChanged(); };
-$('minutes').oninput = () => { minutes = num('minutes', 8, 60, minutes); store.set('minutes', minutes); planChanged(); };
+function setMinutes(v) { minutes = Math.max(8, Math.min(60, v)); store.set('minutes', minutes); planChanged(); }
+function setCycles(v) { cycles = Math.max(1, Math.min(6, v)); store.set('cycles', cycles); planChanged(); }
+$('minutesDown').onclick = () => setMinutes(minutes - 2);
+$('minutesUp').onclick = () => setMinutes(minutes + 2);
+$('cyclesDown').onclick = () => setCycles(cycles - 1);
+$('cyclesUp').onclick = () => setCycles(cycles + 1);
+// Holding any of the − / + buttons repeats it; the release then does not count as one more tap.
+for (const b of document.querySelectorAll('.target button')) {
+  let wait, repeat, held = false;
+  const end = () => { clearTimeout(wait); clearInterval(repeat); };
+  b.addEventListener('pointerdown', () => { held = false; end(); wait = setTimeout(() => { held = true; repeat = setInterval(() => b.onclick(), 120); }, 450); });
+  for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, end);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  b.addEventListener('click', (e) => { if (held) { held = false; e.stopImmediatePropagation(); } }, true);
+}
 // Zone buttons: one tap picks a zone, a second tap on another one stretches the range to it.
 let anchor = null;
 for (let n = 1; n <= 5; n++) {

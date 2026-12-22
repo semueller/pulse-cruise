@@ -45,6 +45,6 @@ details.past { margin: 0; } details.past summary { display: flex; justify-conten
 .two .target button { width: 46px; height: 76px; font-size: 28px; } .two .target span { font-size: 30px; } .two .target small { font-size: 12px; line-height: 1.25; margin-top: 3px; }
 .prog { min-width: 0; } .prog small { display: block; font-size: 11px; line-height: 1.2; }
 select { font: inherit; min-height: 48px; padding: 0 10px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-.slide { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; } .slide output, .total span:last-child { font-variant-numeric: tabular-nums; font-weight: 650; }
-.slide input { grid-column: 1 / -1; width: 100%; min-height: 44px; padding: 0; margin: 0; background: none; border: 0; accent-color: var(--go); }
+.total span:last-child { font-variant-numeric: tabular-nums; font-weight: 650; }
 .total { display: flex; justify-content: space-between; margin: 4px 0 8px; }
+.target button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
