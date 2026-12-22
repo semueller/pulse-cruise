@@ -14,6 +14,7 @@ function reader(dv, pos) {
   return {
     u8: () => take(1, (p) => dv.getUint8(p)),
     u16: () => take(2, (p) => dv.getUint16(p, true)),
+    u24: () => take(3, (p) => dv.getUint16(p, true) | (dv.getUint8(p + 2) << 16)),
     s16: () => take(2, (p) => dv.getInt16(p, true)),
     skip: (n) => take(n, () => 0),
   };
@@ -29,7 +30,7 @@ export function parseIndoorBikeData(dv) {
   if (has(1)) r.skip(2);
   if (has(2)) o.cadence = scale(r.u16(), 0.5);
   if (has(3)) r.skip(2);
-  if (has(4)) r.skip(3);
+  if (has(4)) o.distance = r.u24();
   if (has(5)) o.resistance = r.s16();
   if (has(6)) o.power = r.s16();
   if (has(7)) r.skip(2);
@@ -44,7 +45,7 @@ export function parseCrossTrainerData(dv) {
   const f = dv.getUint16(0, true) | (dv.getUint8(2) << 16), r = reader(dv, 3), o = {}, has = (b) => f & (1 << b);
   if (!has(0)) o.speed = scale(r.u16(), 0.01);
   if (has(1)) r.skip(2);
-  if (has(2)) r.skip(3);
+  if (has(2)) o.distance = r.u24();
   if (has(3)) { o.cadence = r.u16(); r.skip(2); }
   if (has(4)) r.skip(2);
   if (has(5)) r.skip(4);

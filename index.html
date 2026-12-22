@@ -14,6 +14,20 @@
 <main>
   <p id="alert" role="alert" hidden></p>
 
+  <section id="todo" hidden>
+    <h2 id="todoTitle">Enter this ride in Garmin Connect</h2>
+    <p id="todoWhen" class="hint"></p>
+    <p class="km"><span id="todoKm"></span> <small>km</small></p>
+    <p id="todoLine"></p>
+    <button id="todoOpen" class="big">Copy distance, open Garmin</button>
+    <div class="row">
+      <button id="todoNote" class="big quiet">Copy note</button>
+      <button id="todoDone" class="big quiet">Entered</button>
+    </div>
+    <p id="todoMore" class="hint"></p>
+  </section>
+  <p id="undoBar" class="hint" hidden>Marked as entered. <button id="undo" class="link">Undo</button></p>
+
   <section id="setup">
     <h1>Pulse Cruise</h1>
     <p class="lead">Set a heart rate. The bike adjusts itself to keep you there.</p>

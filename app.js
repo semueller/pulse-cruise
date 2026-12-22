@@ -2,6 +2,7 @@ import { METHODS, methodOrder, plausibleHr } from './protocol.js';
 import { CruiseController } from './controller.js';
 import { Bike, Watch } from './ble.js';
 import { ConsoleSync } from './sync.js';
+import { Totals, describe, saveRide, pending, clockText } from './totals.js';
 import { Rider } from './simulator.js';
 
 const $ = (id) => document.getElementById(id);
@@ -59,6 +60,7 @@ function consoleChange(sync, raw, source) {
 }
 function onBikeData(d) {
   lastBike = now(); Object.assign(bikeInfo, d);
+  if (ctl) totals.bike(d, now());
   if (d.cadence > 0) cadenceWorks = true;
   if (plausibleHr(d.hr)) hr.bike = { v: d.hr, t: now() };
   if (d.resistance !== undefined && METHODS[method]?.unit === 'level') consoleChange(syncData, d.resistance, 'data');
@@ -69,6 +71,42 @@ function reading() {
   if (hr.bike && now() - hr.bike.t < 10) return { ...hr.bike, from: 'via bike' };
   return null;
 }
+
+// ---------- rides to enter in Garmin Connect ----------
+let rides = store.get('rides', []), ride = null, totals = null, undoId = null;
+function record() {
+  if (!ride || demo) return;
+  const level = METHODS[method].unit === 'level' ? totals.average('level') : null;
+  rides = saveRide(rides, { ...ride, seconds: elapsed, metres: totals.metres, power: totals.average('power'), level, entered: false });
+  store.set('rides', rides);
+}
+function showTodo() {
+  const list = pending(rides), r = list[0];
+  $('todo').hidden = !r || !!ctl || !$('test').hidden;
+  $('undoBar').hidden = !undoId || !!ctl;
+  if (!r) return;
+  const d = describe(r);
+  $('todoWhen').textContent = new Date(r.id).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  $('todoKm').textContent = d.km ?? '--'; $('todoLine').textContent = d.line;
+  $('todoOpen').textContent = d.km ? 'Copy distance, open Garmin' : 'Open Garmin'; $('todoNote').hidden = !d.note;
+  $('todoMore').textContent = list.length > 1 ? `${list.length - 1} older ${list.length === 2 ? 'ride' : 'rides'} after this one.` : '';
+}
+async function copyText(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
+$('todoOpen').onclick = async () => {
+  const d = describe(pending(rides)[0]);
+  if (d.km && !await copyText(d.km)) $('todoMore').textContent = 'Could not copy. Type the distance shown above.';
+  // On Android ask for the Garmin app, with the website as the fallback.
+  const web = 'https://connect.garmin.com/modern/activities';
+  open(/Android/.test(navigator.userAgent)
+    ? `intent://connect.garmin.com/modern/activities#Intent;scheme=https;package=com.garmin.android.apps.connectmobile;S.browser_fallback_url=${encodeURIComponent(web)};end` : web, '_blank');
+};
+$('todoNote').onclick = async () => {
+  $('todoNote').textContent = await copyText(describe(pending(rides)[0]).note) ? 'Copied' : 'Could not copy';
+  setTimeout(() => { $('todoNote').textContent = 'Copy note'; }, 1500);
+};
+function mark(id, entered) { rides = rides.map((r) => (r.id === id ? { ...r, entered } : r)); store.set('rides', rides); undoId = entered ? id : null; showTodo(); }
+$('todoDone').onclick = () => mark(pending(rides)[0].id, true);
+$('undo').onclick = () => mark(undoId, false);
 
 // ---------- settings ----------
 let limits = {};
@@ -104,7 +142,7 @@ $('up').onclick = () => {
 };
 
 // ---------- connecting ----------
-function show(id) { for (const s of ['setup', 'test', 'ride']) $(s).hidden = s !== id; $('settings').hidden = id !== 'ride'; }
+function show(id) { for (const s of ['setup', 'test', 'ride']) $(s).hidden = s !== id; $('settings').hidden = id !== 'ride'; showTodo(); }
 const cancelled = (e) => e.name === 'NotFoundError' && /cancel|chooser/i.test(e.message);
 
 async function connectBike(all) {
@@ -192,17 +230,18 @@ let paused = null; // a stopped ride that can be continued
 function start(fromBike = false) {
   if (paused) {
     ctl = paused.ctl; rideStart += now() - paused.at;
-    Object.assign(ctl, { max: limits.max, start: limits.start }); ctl.setTarget(target, ceiling); ctl.resume();
+    Object.assign(ctl, { max: limits.max, start: limits.start }); ctl.setTarget(target, ceiling); ctl.resume(); totals.resume();
   } else {
     ctl = new CruiseController({ ...METHODS[method], ...limits, target, ceiling });
     rideStart = now(); elapsed = 0; history = [];
+    ride = { id: Date.now() }; totals = new Totals();
   }
-  paused = null; sent = null; keepAwake();
+  paused = null; sent = null; undoId = null; keepAwake(); showTodo();
   if (bike) { bike.riding = true; if (!fromBike) bike.start().catch((e) => log(`start: ${e.message}`)); }
   $('go').textContent = 'Stop'; $('go').classList.add('quiet'); $('fresh').hidden = true; $('retest').disabled = true;
 }
 async function stop(fromBike = false) {
-  paused = { ctl, at: now() }; ctl = null; wake?.release?.(); wake = null; warn('cmd');
+  paused = { ctl, at: now() }; ctl = null; record(); showTodo(); wake?.release?.(); wake = null; warn('cmd');
   $('retest').disabled = false; $('go').textContent = 'Continue'; $('go').classList.remove('quiet'); $('fresh').hidden = false;
   $('state').textContent = fromBike ? 'Stopped from the bike.' : 'Stopped. Bike set to easy.';
   if (bike) bike.riding = false;
@@ -247,7 +286,8 @@ function tick() {
     // Some consoles go silent when you stop, so silence counts as not pedalling.
     const cadence = !cadenceWorks ? undefined : t - lastBike > 5 ? 0 : bikeInfo.cadence;
     const o = ctl.update({ t, hr: r?.v, hrT: r?.t, cadence });
-    elapsed = t - rideStart; push(o.output);
+    elapsed = t - rideStart; push(o.output); totals.add('level', o.output, t);
+    if (t - lastSave > 15) { lastSave = t; record(); } // survives a closed tab
     if (t > noticeUntil || o.state === 'too-high') $('state').textContent = SAY[o.state];
     history.push({ t: elapsed, hr: r?.v ?? null, u: o.output });
     if (history.length > 7200) history.shift();
@@ -257,9 +297,9 @@ function tick() {
   const fresh = lastBike !== null && t - lastBike < 5;
   $('power').textContent = fresh && bikeInfo.power !== undefined ? `${bikeInfo.power} W` : '--';
   $('cadence').textContent = fresh && bikeInfo.cadence !== undefined ? Math.round(bikeInfo.cadence) : '--';
-  const s = Math.floor(elapsed); $('time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  $('time').textContent = clockText(elapsed);
 }
-let timer = setInterval(tick, 1000);
+let timer = setInterval(tick, 1000), lastSave = 0;
 
 // Two strips on one time axis: heart rate with its target line, effort below.
 function draw() {
@@ -295,5 +335,5 @@ function demoStep() {
   vt += 1; const watts = sent ?? 25;
   onBikeData({ hr: demo.step(watts), power: watts, cadence: 70 });
 }
-draw();
+draw(); showTodo();
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js');

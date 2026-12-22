@@ -25,3 +25,7 @@ details { border-top: 1px solid var(--line); margin-top: 16px; } summary { paddi
 label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
 input { font: inherit; width: 100px; min-height: 48px; padding: 0 12px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; text-align: right; }
 pre { font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
+#todo { background: var(--panel); border-radius: 14px; padding: 16px; margin-bottom: 20px; } #todo h2 { font-size: 20px; margin: 0; }
+#todo .hint { margin: 4px 0; } #todo p { margin: 0 0 12px; } #todo .row { margin-top: 12px; } #todo .quiet { background: none; font-size: 17px; min-height: 52px; }
+.km { font-size: 44px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#todo:not([hidden]) ~ #setup h1 { margin-top: 24px; }

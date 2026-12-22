@@ -15,7 +15,7 @@ test('indoor bike data: speed, cadence, resistance, power, heart rate', () => {
 test('indoor bike data: skipped fields keep offsets right', () => {
   // no speed; avg speed, avg cadence, distance, avg power, energy, hr
   const f = 1 | 2 | 8 | 16 | 128 | 256 | 512;
-  assert.deepEqual(parseIndoorBikeData(dv(f & 255, f >> 8, 1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 5, 5, 5, 133)), { hr: 133 });
+  assert.deepEqual(parseIndoorBikeData(dv(f & 255, f >> 8, 1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 5, 5, 5, 133)), { distance: 0x030303, hr: 133 });
 });
 test('truncated packets do not throw or invent values', () => {
   assert.deepEqual(parseIndoorBikeData(dv(0x44, 0x02, 0xC4, 0x09, 0x78)), { speed: 25 });

@@ -6,7 +6,7 @@ Heart rate cruise control for exercise bikes with standard Bluetooth control (FT
 - On a phone it must be served over HTTPS (any static host). Then Chrome menu > Add to Home screen.
 - Tests: `npm test`
 
-`protocol.js` message formats · `controller.js` heart rate control · `ble.js` connections · `app.js` interface · `simulator.js` demo and test rider
+`protocol.js` message formats · `controller.js` heart rate control · `ble.js` connections · `app.js` interface · `totals.js` ride summary · `simulator.js` demo and test rider
 
 Tested on a Christopeit ET 6: effort control, console level changes and start/stop sync both ways. Its Reset button does nothing while Bluetooth is connected.
 
