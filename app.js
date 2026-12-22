@@ -449,4 +449,12 @@ function demoStep() {
   onBikeData({ hr: demo.step(watts), power: watts, cadence: 70 });
 }
 if (validZones(zones)) { showProgram(); showTodo(); } else { zones = defaultZones(200); showProgram(); openIntro(); } // the numbers in between are never used before setup is saved
-if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+  const sw = navigator.serviceWorker, updating = !!sw.controller;
+  sw.register('sw.js').then((r) => {
+    // An app opened from the home screen may resume without loading anything, so ask then too.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+  }).catch((e) => log(`offline support: ${e.message}`));
+  // A new version took over: load it, unless that would interrupt a ride or drop the bike.
+  sw.addEventListener('controllerchange', () => { if (updating && !ctl && !bike?.device?.gatt.connected && !demo && $('intro').hidden) location.reload(); });
+}
