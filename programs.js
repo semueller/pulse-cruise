@@ -14,9 +14,10 @@ export const NAMES = {
 
 export const barBpm = (bar, easy, hard) => Math.round(easy + ((bar - 1) / 4) * (hard - easy));
 
-// Where a program stands after `t` seconds. After the last bar it stays at the easiest heart rate.
-export function planAt(id, t, seconds, easy, hard) {
+// Where a program stands after `t` seconds, when one pass through its bars takes `seconds` and is
+// ridden `cycles` times. After the last bar it stays at the easiest heart rate.
+export function planAt(id, t, seconds, easy, hard, cycles = 1) {
   const bars = PROGRAMS[id], len = seconds / bars.length, i = Math.floor(t / len);
-  if (i >= bars.length) return { done: true, bpm: easy };
-  return { done: false, bpm: barBpm(bars[i], easy, hard), bar: i + 1, of: bars.length, left: (i + 1) * len - t };
+  if (i >= bars.length * cycles) return { done: true, bpm: easy };
+  return { done: false, bpm: barBpm(bars[i % bars.length], easy, hard), bar: (i % bars.length) + 1, of: bars.length, cycle: Math.floor(i / bars.length) + 1, left: (i + 1) * len - t };
 }

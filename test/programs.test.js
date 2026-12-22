@@ -13,9 +13,13 @@ test('12 programs of 16 bars, 1 to 5 high', () => {
 });
 test('bars map to heart rates and times', () => {
   assert.deepEqual([1, 3, 5].map((b) => barBpm(b, 105, 135)), [105, 120, 135]);
-  assert.deepEqual(planAt('P12', 0, 1920, 105, 135), { done: false, bpm: 105, bar: 1, of: 16, left: 120 });
+  assert.deepEqual(planAt('P12', 0, 1920, 105, 135), { done: false, bpm: 105, bar: 1, of: 16, cycle: 1, left: 120 });
   assert.equal(planAt('P12', 120, 1920, 105, 135).bpm, 135);
   assert.deepEqual(planAt('P5', 1920, 1920, 105, 135), { done: true, bpm: 105 });
+});
+test('cycles repeat the shape', () => {
+  assert.deepEqual(planAt('P2', 1920 + 1919, 1920, 105, 135, 2), { done: false, bpm: 135, bar: 16, of: 16, cycle: 2, left: 1 });
+  assert.equal(planAt('P2', 1920, 1920, 105, 135, 2).bpm, 105); assert.equal(planAt('P2', 3840, 1920, 105, 135, 2).done, true);
 });
 const riders = { fit: { rest: 60, gain: 0.35, tau: 35 }, average: {}, unfit: { rest: 80, gain: 0.7, tau: 60 }, laggy: { gain: 0.5, tau: 70, delay: 25 }, noisy: { noise: 3 } };
 for (const [name, cfg] of Object.entries(riders)) test(`${name} rider follows every program`, () => {

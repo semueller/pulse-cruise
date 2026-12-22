@@ -163,10 +163,11 @@ $('up').onclick = () => {
 };
 
 // ---------- programs ----------
-let program = store.get('program', 'P1'), easy = store.get('easy', 105), minutes = store.get('minutes', 32), progTime = 0;
+let program = store.get('program', 'P1'), easy = store.get('easy', 105), minutes = Math.min(60, store.get('minutes', 32)), cycles = store.get('cycles', 1), progTime = 0;
 if (!PROGRAMS[program]) program = 'P1';
 const low = () => Math.min(easy, target - 5);
-const plan = (t) => planAt(program, t, minutes * 60, low(), target);
+const plan = (t) => planAt(program, t, minutes * 60, low(), target, cycles);
+const planSeconds = () => minutes * 60 * cycles;
 // The heart rate to aim for right now: the steady target, or the current bar of the program.
 const goal = () => (program === 'P1' ? target : plan(progTime).bpm);
 const barsSvg = (id) => `<svg class="bars" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true">${(PROGRAMS[id] ?? Array(16).fill(3)).map((b, i) => `<rect x="${i * 4}" y="${20 - b * 4}" width="3" height="${b * 4}"/>`).join('')}</svg>`;
@@ -179,8 +180,9 @@ function showProgram() {
   const from = zoneOf(steady ? target : low(), zones), to = zoneOf(target, zones);
   [...$('zones').children].forEach((b, i) => { b.setAttribute('aria-pressed', i + 1 >= from && i + 1 <= to); b.querySelector('small').textContent = i < 4 ? `${zones[i]}–${zones[i + 1] - 1}` : `${zones[4]}+`; });
   $('zoneHint').textContent = steady ? 'Tap a zone to aim for its middle.' : anchor ? 'Tap a second zone to widen the range.' : 'Tap one zone, or two for a range.';
-  $('progSet').hidden = steady; $('minutes').value = minutes;
-  if (!steady) $('progInfo').textContent = `${barBpm(Math.min(...bars), low(), target)} to ${barBpm(Math.max(...bars), low(), target)} bpm, ${clockText((minutes * 60) / bars.length)} per bar.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. More minutes help.' : ''}`;
+  $('progSet').hidden = steady; $('minutes').value = minutes; $('cycles').value = cycles;
+  $('minutesOut').textContent = `${minutes} min`; $('cyclesOut').textContent = cycles; $('totalOut').textContent = minutes * cycles < 60 ? `${minutes * cycles} min` : `${Math.floor((minutes * cycles) / 60)} h ${(minutes * cycles) % 60} min`;
+  if (!steady) $('progInfo').textContent = `${barBpm(Math.min(...bars), low(), target)} to ${barBpm(Math.max(...bars), low(), target)} bpm, ${clockText((minutes * 60) / bars.length)} per bar.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
   for (const b of $('progList').children) b.setAttribute('aria-pressed', b.dataset.id === program);
   draw();
 }
@@ -190,7 +192,8 @@ for (const id of ['P1', ...Object.keys(PROGRAMS)]) {
   $('progList').append(b);
 }
 $('progBtn').onclick = () => { const open = $('progList').hidden; $('progList').hidden = !open; $('progBtn').setAttribute('aria-expanded', open); };
-$('minutes').onchange = () => { minutes = Math.round(num('minutes', 16, 120, minutes)); store.set('minutes', minutes); planChanged(); };
+$('cycles').oninput = () => { cycles = num('cycles', 1, 6, cycles); store.set('cycles', cycles); planChanged(); };
+$('minutes').oninput = () => { minutes = num('minutes', 8, 60, minutes); store.set('minutes', minutes); planChanged(); };
 // Zone buttons: one tap picks a zone, a second tap on another one stretches the range to it.
 let anchor = null;
 for (let n = 1; n <= 5; n++) {
@@ -386,7 +389,7 @@ function tick() {
       const p = plan(progTime);
       if (p.bpm !== ctl.target) ctl.moveTo(p.bpm);
       $('planNow').hidden = false;
-      $('planNow').textContent = p.done ? `Program finished. Holding ${p.bpm} bpm until you stop.` : `Now ${p.bpm} bpm, ${zoneText(p.bpm, zones)}. Bar ${p.bar} of ${p.of}, next in ${clockText(Math.ceil(p.left))}.`;
+      $('planNow').textContent = p.done ? `Program finished. Holding ${p.bpm} bpm until you stop.` : `Now ${p.bpm} bpm, ${zoneText(p.bpm, zones)}. Bar ${p.bar} of ${p.of}${cycles > 1 ? `, cycle ${p.cycle} of ${cycles}` : ''}, next in ${clockText(Math.ceil(p.left))}.`;
     }
     lastTick = t;
     const o = ctl.update({ t, hr: r?.v, hrT: r?.t, cadence });
@@ -414,12 +417,12 @@ function draw() {
   if (!w) return;
   c.width = w * k; c.height = h * k;
   const g = c.getContext('2d'); g.scale(k, k); g.font = '12px system-ui'; g.textBaseline = 'middle';
-  const left = 34, split = 128, ahead = program === 'P1' ? 0 : Math.max(0, minutes * 60 - progTime), span = Math.max(300, elapsed + ahead), X = (t) => left + (t / span) * (w - left);
+  const left = 34, split = 128, ahead = program === 'P1' ? 0 : Math.max(0, planSeconds() - progTime), span = Math.max(300, elapsed + ahead), X = (t) => left + (t / span) * (w - left);
   const seen = history.map((p) => p.hr).filter(Boolean);
   // Goal line: what was asked so far, then what is still to come.
   const goals = history.map((p) => [p.t, p.g]);
   if (program === 'P1') goals.push([elapsed, target], [span, target]);
-  else { for (let t = progTime; t < minutes * 60; t += 5) goals.push([elapsed + t - progTime, plan(t).bpm]); }
+  else { for (let t = progTime; t < planSeconds(); t += 5) goals.push([elapsed + t - progTime, plan(t).bpm]); }
   const lo = Math.min(target - 25, low() - 5, ...seen) - 3, hi = Math.max(target + 12, ...seen) + 3, Y = (v) => split - 10 - ((v - lo) / (hi - lo)) * (split - 18);
   g.strokeStyle = '#ffc857'; g.setLineDash([5, 5]); g.beginPath();
   goals.forEach(([t, b], i) => { if (i) g.lineTo(X(t), Y(goals[i - 1][1])); g[i ? 'lineTo' : 'moveTo'](X(t), Y(b)); });
