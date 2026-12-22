@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10201f">
+<title>Pulse Cruise</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <p id="alert" role="alert" hidden></p>
+
+  <section id="setup">
+    <h1>Pulse Cruise</h1>
+    <p class="lead">Set a heart rate. The bike adjusts itself to keep you there.</p>
+    <button id="connectBike" class="big">Connect bike</button>
+    <p id="bikeHint" class="hint">Close Kinomap first. The bike shows its Bluetooth number on the console when it powers up; look for that in the list.</p>
+    <button id="connectAll" class="link">Not in the list? Show all Bluetooth devices</button><br>
+    <button id="demo" class="link">Try it without a bike</button>
+  </section>
+
+  <section id="test" hidden>
+    <h2>Find out how your bike is controlled</h2>
+    <p id="testText">This takes about a minute and is needed once. Pedal steadily; the app makes the bike easy, then harder, and asks whether you felt it.</p>
+    <div class="row"><button id="testGo" class="big">Start pedalling and test</button></div>
+    <div class="row" id="testAnswer" hidden><button id="testYes" class="big">Yes, harder</button><button id="testNo" class="big quiet">No change</button></div>
+  </section>
+
+  <section id="ride" hidden>
+    <div class="hero">
+      <div id="hr" class="hr" aria-label="Heart rate">--</div>
+      <div class="unit">bpm <span id="hrSource"></span></div>
+    </div>
+    <p id="state" class="state" role="status">Ready when you are.</p>
+    <div class="target">
+      <button id="down" aria-label="Lower target">−</button>
+      <div><span id="target">125</span><small>target bpm</small></div>
+      <button id="up" aria-label="Raise target">+</button>
+    </div>
+    <button id="go" class="big">Start</button>
+    <button id="fresh" class="link" hidden>Start a new ride instead</button>
+    <canvas id="chart" role="img" aria-label="Heart rate against target, and effort, over the ride"></canvas>
+    <dl class="stats">
+      <div><dt>Effort set</dt><dd id="effort">--</dd></div>
+      <div><dt>Power</dt><dd id="power">--</dd></div>
+      <div><dt>Cadence</dt><dd id="cadence">--</dd></div>
+      <div><dt>Time</dt><dd id="time">0:00</dd></div>
+    </dl>
+    <button id="connectWatch" class="link">Connect watch directly</button>
+  </section>
+
+  <details id="settings" hidden>
+    <summary>Settings</summary>
+    <label>Safety limit, bpm <input id="ceiling" type="number" inputmode="numeric" min="90" max="210"></label>
+    <p class="hint">At this heart rate the bike drops to its easiest setting straight away.</p>
+    <label><span>Hardest effort, <span class="u"></span></span> <input id="max" type="number" inputmode="decimal"></label>
+    <label><span>Starting effort, <span class="u"></span></span> <input id="start" type="number" inputmode="decimal"></label>
+    <p id="methodText" class="hint"></p>
+    <button id="retest" class="link">Repeat the control test</button>
+  </details>
+  <details id="diag">
+    <summary>Diagnostics</summary>
+    <p class="hint">A record of what the bike says over Bluetooth. It stays on this device unless you copy it.</p>
+    <button id="copy" class="link">Copy</button>
+    <pre id="log"></pre>
+  </details>
+</main>
+</body>
+</html>
