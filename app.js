@@ -28,6 +28,7 @@ const SAY = {
 };
 
 // ---------- diagnostics ----------
+const VERSION = 17, RELEASED = '2026-12-23'; // the number matches the cache name in sw.js
 // Kept on this device, because Android may reload the page after switching apps.
 const lines = store.get('log', []).slice(-1000);
 const saveLog = () => store.set('log', lines);
@@ -43,7 +44,10 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Select the text below to copy'; }
   setTimeout(() => { $('copy').textContent = 'Copy'; }, 2000);
 };
-log(`--- opened ${new Date().toLocaleString()} ---`);
+log(`--- opened ${new Date().toLocaleString()}, version ${VERSION} (${RELEASED}) ---`);
+if (store.get('version', VERSION) !== VERSION) log(`updated from version ${store.get('version')} to ${VERSION}`);
+store.set('version', VERSION);
+$('version').textContent = `Version ${VERSION}, released ${RELEASED}`;
 const alerts = {};
 function warn(key, text) {
   if (text) alerts[key] = text; else delete alerts[key];

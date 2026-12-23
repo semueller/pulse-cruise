@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Bike } from '../ble.js';
 import { parseStatus, parseTraining, METHODS } from '../protocol.js';
 import { CruiseController } from '../controller.js';
@@ -26,4 +27,9 @@ test('continuing starts easier and ignores old readings', () => {
   for (let t = 0; t < 100; t++) r = c.update({ t, hr: 115, hrT: t, cadence: 70 });
   const before = r.output; c.resume(); r = c.update({ t: 400, hr: 90, hrT: 400, cadence: 70 });
   assert.ok(r.output < before && r.output > before * 0.7);
+});
+
+test('the version shown in the app matches the offline copy', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.equal(read('app.js').match(/VERSION = (\d+)/)[1], read('sw.js').match(/pulse-cruise-(\d+)/)[1]);
 });
