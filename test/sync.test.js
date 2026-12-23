@@ -42,3 +42,10 @@ test('rider cannot override the safety limit', () => {
   for (let t = 0; t < 40; t++) { r = c.update({ t, hr: 165, hrT: t, cadence: 70 }); if (t === 30) c.adopt(10); }
   assert.deepEqual(r, { output: 1, state: 'too-high' });
 });
+test('a lost level command is noticed, a rider\'s press is not mistaken for one', () => {
+  const s = new ConsoleSync(), run = (raw, a, b) => { for (let t = a; t < b; t++) s.report(raw, t); };
+  run(2, 0, 5); s.sent(2, 5); run(2, 6, 12); assert.equal(s.lost(12), false); // settled at 2
+  s.sent(1, 12); run(2, 13, 17); assert.equal(s.lost(17), false); run(2, 17, 19); assert.equal(s.lost(19), true); assert.equal(s.actual, 2);
+  s.sent(1, 19); run(1, 21, 30); assert.equal(s.lost(30), false); assert.equal(s.settled, true);
+  s.sent(3, 30); run(1, 31, 32); run(4, 32, 40); assert.equal(s.lost(40), false); // went somewhere else: the rider
+});

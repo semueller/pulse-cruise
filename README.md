@@ -24,6 +24,8 @@ P1 holds one heart rate. P2 to P13 are the shapes printed on the ET 6 console, w
 
 Each bar gets one steady effort, chosen so that heart rate should settle near the bar. It changes within a bar only when heart rate is about to leave the range, so heart rate follows the shape loosely. A narrow range leaves few resistance levels to choose from.
 
+A program starts with a warm-up at a fixed effort. Its clock runs once heart rate reaches the first bar. After the last bar comes a cooldown until you stop.
+
 If the bike's cadence reading freezes, its brake may have stopped following too. The app then goes to the easiest level and says so.
 
 ## Your data

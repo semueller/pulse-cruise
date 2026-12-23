@@ -102,7 +102,7 @@
             <button id="cyclesUp" aria-label="More cycles">+</button>
           </div>
         </div>
-        <p class="total"><span>Whole workout</span><span id="totalOut"></span></p>
+        <p class="total"><span>Program time</span><span id="totalOut"></span></p>
         <p id="progInfo" class="hint"></p>
       </div>
     </div>
@@ -123,7 +123,8 @@
     <label>Safety limit, bpm <input id="ceiling" type="number" inputmode="numeric" min="90" max="220"></label>
     <p class="hint">At this heart rate the bike drops to its easiest setting straight away.</p>
     <label><span>Hardest effort, <span class="u"></span></span> <input id="max" type="number" inputmode="decimal"></label>
-    <label><span>Starting effort, <span class="u"></span></span> <input id="start" type="number" inputmode="decimal"></label>
+    <label><span>Warm-up effort, <span class="u"></span></span> <input id="start" type="number" inputmode="decimal"></label>
+    <label>Cooldown, bpm <input id="cool" type="number" inputmode="numeric" min="80" max="180"></label>
     <button id="editHr" class="link">Heart rate zones</button>
     <p id="methodText" class="hint"></p>
     <button id="retest" class="link">Repeat the control test</button>

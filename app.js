@@ -24,7 +24,7 @@ const SAY = {
   raising: 'Bringing you up to target.', lowering: 'Easing off to bring you down.', 'on-target': 'On target.',
   'at-max': 'At your hardest effort setting, still below target.', 'at-min': 'At the easiest setting, still above target.',
   holding: 'Holding this effort.', 'guard-high': 'One step easier, to stay below your max.', 'guard-low': 'One step harder, to stay above your min.',
-  'at-max-step': 'At your hardest effort setting. This bar would need more.', stuck: 'Staying at the easiest setting.',
+  'at-max-step': 'At your hardest effort setting. This bar would need more.', stuck: 'Staying at the easiest setting.', warming: 'Warming up. The program starts when you reach its first bar.',
 };
 
 // ---------- diagnostics ----------
@@ -81,7 +81,16 @@ function onBikeData(d) {
     if (is !== was) log(is ? `console looks stuck: cadence ${d.cadence} for 30 s` : 'console is alive again');
   }
   if (plausibleHr(d.hr)) hr.bike = { v: d.hr, t: now() };
-  if (d.resistance !== undefined && METHODS[method]?.unit === 'level') consoleChange(syncData, d.resistance, 'data');
+  if (d.resistance !== undefined && METHODS[method]?.unit === 'level') { consoleChange(syncData, d.resistance, 'data'); checkLost(); }
+}
+// Sends the level again if the bike did not take it. Bikes that never report a usable level get three
+// tries per command and no warning; others are asked until they follow.
+function checkLost() {
+  if (syncData.settled) warn('lost');
+  if (!ctl || sending || !syncData.lost(now()) || (syncData.scale === null && syncData.tries >= 3)) return;
+  syncData.tries++; log(`level ${syncData.v} did not arrive, bike reports ${syncData.last}; sending again (${syncData.tries})`);
+  if (syncData.actual !== null && syncData.tries >= 2) warn('lost', `The bike is not following: the app asked for level ${syncData.v}, the bike is at ${syncData.actual}. Change it on the bike, or slow down.`);
+  sent = null; push(desired);
 }
 // The watch itself wins over the bike's relayed value while it is fresh.
 function reading() {
@@ -146,22 +155,25 @@ function loadLimits() {
   // Values from the bike are only trusted when they make sense for this unit.
   const min = r && r.min > m.min && r.min < m.start ? Math.ceil(r.min / m.step) * m.step : m.min;
   const hardMax = r && r.max > m.start ? r.max : { W: 300, level: 24, '%': 15 }[m.unit];
-  limits = { min, hardMax, max: Math.min(m.max, hardMax), start: Math.max(m.start, min), ...store.get(`limits:${method}`, {}) };
+  limits = { min, hardMax, max: Math.min(m.max, hardMax), start: Math.max(m.start, min) };
+  // The start is stored apart since it became the warm-up effort; older saved values are ignored.
+  limits.max = store.get(`limits:${method}`, {}).max ?? limits.max; limits.start = Math.min(store.get(`warm:${method}`, limits.start), limits.max);
   document.querySelectorAll('.u').forEach((e) => { e.textContent = m.unit; });
   for (const id of ['max', 'start']) Object.assign($(id), { min, max: hardMax, step: m.step });
   $('methodText').textContent = `Controlled by: ${m.name.toLowerCase()}.`;
   showSettings();
 }
-function showSettings() { $('max').value = limits.max; $('start').value = limits.start; $('ceiling').value = ceiling; $('target').textContent = target; }
+function showSettings() { $('max').value = limits.max; $('start').value = limits.start; $('ceiling').value = ceiling; $('cool').value = coolBpm; $('target').textContent = target; }
 const num = (id, lo, hi, old) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : old; };
 for (const id of ['max', 'start']) $(id).onchange = () => {
   limits.max = num('max', limits.min + METHODS[method].step, limits.hardMax, limits.max);
   limits.start = num('start', limits.min, limits.max, limits.start);
-  store.set(`limits:${method}`, { max: limits.max, start: limits.start });
+  store.set(`limits:${method}`, { max: limits.max }); store.set(`warm:${method}`, limits.start);
   if (ctl) { ctl.max = limits.max; ctl.start = limits.start; }
   showSettings();
 };
 $('ceiling').onchange = () => { ceiling = Math.round(num('ceiling', 90, 220, ceiling)); store.set('ceiling', ceiling); setTarget(target); showSettings(); };
+$('cool').onchange = () => { coolBpm = Math.round(num('cool', 80, 180, coolBpm)); store.set('cool', coolBpm); showSettings(); showProgram(); };
 function setTarget(v) {
   target = Math.max(75, Math.min(ceiling - 5, v)); store.set('target', target);
   $('target').textContent = target;
@@ -176,10 +188,13 @@ $('up').onclick = () => {
 };
 
 // ---------- programs ----------
-let program = store.get('program', 'P1'), easy = store.get('easy', 105), minutes = Math.min(60, store.get('minutes', 32)), cycles = store.get('cycles', 1), progTime = 0, barKey = null;
+let program = store.get('program', 'P1'), easy = store.get('easy', 105), minutes = Math.min(60, store.get('minutes', 32)), cycles = store.get('cycles', 1), progTime = 0, barKey = null, coolSince = null;
 if (!PROGRAMS[program]) program = 'P1';
 const low = () => Math.min(easy, target - 5);
-const plan = (t) => planAt(program, t, minutes * 60, low(), target, cycles);
+let coolBpm = store.get('cool', 127);
+const cool = () => Math.min(coolBpm, low());
+// After the last bar comes the cooldown, until the rider stops.
+const plan = (t) => { const p = planAt(program, t, minutes * 60, low(), target, cycles); return p.done ? { ...p, bpm: cool() } : p; };
 const planSeconds = () => minutes * 60 * cycles;
 // The heart rate to aim for right now: the steady target, or the current bar of the program.
 const goal = () => (program === 'P1' ? target : plan(progTime).bpm);
@@ -195,7 +210,7 @@ function showProgram() {
   $('zoneHint').textContent = steady ? 'Tap a zone to aim for its middle.' : anchor ? 'Tap a second zone to widen the range.' : 'Tap one zone, or two for a range.';
   $('progSet').hidden = steady;
   $('minutesOut').textContent = minutes; $('cyclesOut').textContent = cycles; $('cyclesLabel').textContent = cycles === 1 ? 'cycle' : 'cycles'; $('totalOut').textContent = minutes * cycles < 60 ? `${minutes * cycles} min` : `${Math.floor((minutes * cycles) / 60)} h ${(minutes * cycles) % 60} min`;
-  if (!steady) $('progInfo').textContent = `${barBpm(Math.min(...bars), low(), target)} to ${barBpm(Math.max(...bars), low(), target)} bpm, ${clockText((minutes * 60) / bars.length)} per bar. Effort stays the same for a whole bar, and your heart rate follows.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
+  if (!steady) $('progInfo').textContent = `${barBpm(Math.min(...bars), low(), target)} to ${barBpm(Math.max(...bars), low(), target)} bpm, ${clockText((minutes * 60) / bars.length)} per bar. Effort stays the same for a whole bar, and your heart rate follows. The clock starts after the warm-up, once you reach the first bar; a cooldown at ${cool()} bpm follows.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
   for (const b of $('progList').children) b.setAttribute('aria-pressed', b.dataset.id === program);
   draw();
 }
@@ -356,7 +371,7 @@ function start(fromBike = false) {
     Object.assign(ctl, { max: limits.max, start: limits.start }); ctl.setTarget(goal(), ceiling); ctl.resume(); totals.resume();
   } else {
     progTime = 0; barKey = null;
-    ctl = new (program === 'P1' ? CruiseController : StepController)({ ...METHODS[method], ...limits, target: goal(), ceiling, lo: low(), hi: target });
+    ctl = new (program === 'P1' ? CruiseController : StepController)({ ...METHODS[method], ...limits, target: goal(), ceiling, lo: low(), hi: target, warmup: true }); coolSince = null;
     rideStart = now(); elapsed = 0; history = [];
     ride = { id: Date.now(), ...(program !== 'P1' && { program }) }; totals = new Totals(); rows = []; bin = [];
   }
@@ -366,7 +381,7 @@ function start(fromBike = false) {
   $('go').textContent = 'Stop'; $('go').classList.add('quiet'); $('fresh').hidden = true; $('retest').disabled = true;
 }
 async function stop(fromBike = false) {
-  paused = { ctl, at: now() }; ctl = null; addRow(); record(); showTodo(); wake?.release?.(); wake = null; warn('cmd'); warn('stuck');
+  paused = { ctl, at: now() }; ctl = null; addRow(); record(); showTodo(); wake?.release?.(); wake = null; warn('cmd'); warn('stuck'); warn('lost');
   $('editHr').disabled = false; $('picker').hidden = false; $('planNow').hidden = true;
   $('retest').disabled = false; $('go').textContent = 'Continue'; $('go').classList.remove('quiet'); $('fresh').hidden = false;
   $('state').textContent = fromBike ? 'Stopped from the bike.' : 'Stopped. Bike set to easy.';
@@ -412,13 +427,14 @@ function tick() {
     // Some consoles go silent when you stop, so silence counts as not pedalling.
     const cadence = !cadenceWorks ? undefined : t - lastBike > 5 ? 0 : bikeInfo.cadence;
     if (program !== 'P1') {
-      if (ctl.state !== 'not-pedalling' && ctl.state !== 'stuck') progTime += Math.max(0, t - lastTick); // the program waits while you do
+      if (!ctl.warming && ctl.state !== 'not-pedalling' && ctl.state !== 'stuck') progTime += Math.max(0, t - lastTick); // the program waits while you do
       const p = plan(progTime);
       const key = p.done ? 'done' : `${p.cycle}/${p.bar}`;
-      ctl.range(low(), target); ctl.ended = p.done;
+      if (p.done) coolSince ??= progTime;
+      ctl.range(p.done ? p.bpm - 10 : low(), p.done ? p.bpm + 5 : target); ctl.ended = p.done;
       if (key !== barKey || p.bpm !== ctl.target) { barKey = key; ctl.moveTo(p.bpm); }
       $('planNow').hidden = false;
-      $('planNow').textContent = p.done ? `Program finished. Easy effort, about ${p.bpm} bpm, until you stop.` : `This bar: about ${p.bpm} bpm, ${zoneText(p.bpm, zones)}. Bar ${p.bar} of ${p.of}${cycles > 1 ? `, cycle ${p.cycle} of ${cycles}` : ''}, next in ${clockText(Math.ceil(p.left))}.`;
+      $('planNow').textContent = ctl.warming ? `Warm-up to ${p.bpm} bpm, then the program starts.` : p.done ? `Program done. Cooldown at about ${p.bpm} bpm, ${clockText(progTime - coolSince)} so far. Stop when you like.` : `This bar: about ${p.bpm} bpm, ${zoneText(p.bpm, zones)}. Bar ${p.bar} of ${p.of}${cycles > 1 ? `, cycle ${p.cycle} of ${cycles}` : ''}, next in ${clockText(Math.ceil(p.left))}.`;
     }
     lastTick = t;
     const o = ctl.update({ t, hr: r?.v, hrT: r?.t, cadence, stuck: stuck.stuck });
@@ -453,7 +469,7 @@ function draw() {
   const goals = history.map((p) => [p.t, p.g]);
   if (program === 'P1') goals.push([elapsed, target], [span, target]);
   else { for (let t = progTime; t < planSeconds(); t += 5) goals.push([elapsed + t - progTime, plan(t).bpm]); }
-  const lo = Math.min(target - 25, low() - 5, ...seen) - 3, hi = Math.max(target + 12, ...seen) + 3, Y = (v) => split - 10 - ((v - lo) / (hi - lo)) * (split - 18);
+  const lo = Math.min(target - 25, low() - 5, ...(program === 'P1' ? [] : [cool() - 5]), ...seen) - 3, hi = Math.max(target + 12, ...seen) + 3, Y = (v) => split - 10 - ((v - lo) / (hi - lo)) * (split - 18);
   g.strokeStyle = '#ffc857'; g.setLineDash([5, 5]); g.beginPath();
   goals.forEach(([t, b], i) => { if (i) g.lineTo(X(t), Y(goals[i - 1][1])); g[i ? 'lineTo' : 'moveTo'](X(t), Y(b)); });
   g.stroke(); g.setLineDash([]);

@@ -16,12 +16,14 @@ const S = {
   ahead: 40,      // s to look ahead when guarding the range
   wait: 40,       // s between two corrections within a bar
   warmup: 240,    // s before a heart rate below min counts as too low
+  warmStep: 90,   // s before the warm-up gets harder, if it will not reach the first bar
+  warmMax: 600,   // s after which the program starts anyway
   recheck: 180,   // s between choices once the program has ended
   up: 3, down: 4, // W/s on the way to a new effort
 };
 
 export class StepController extends CruiseController {
-  constructor(o) { super(o); this.lo = o.lo; this.hi = o.hi; this.prior = S.base + S.gain * (o.idle ?? 0); this.forget(); this.age = 0; }
+  constructor(o) { super(o); this.lo = o.lo; this.hi = o.hi; this.prior = S.base + S.gain * (o.idle ?? 0); this.forget(); this.age = 0; this.warming = !!o.warmup; this.warm = 0; }
 
   // Start over with learning the rider.
   forget() { this.offset = this.prior; this.pick = this.first = true; }
@@ -41,6 +43,9 @@ export class StepController extends CruiseController {
     if (this.goal !== undefined && this.target === this.chosenFor && Math.abs(exact - this.goal) < 0.65 * size && this.settled(this.goal) <= this.hi + S.margin) return this.goal;
     let w = Math.round(exact / size) * size;
     while (w > lo && this.settled(w) > this.hi - S.margin) w -= size;
+    // A higher bar is never easier than the one before it, nor a lower bar harder, unless that would go well over max.
+    if (this.goal !== undefined && this.target > this.chosenFor && this.settled(this.goal) <= this.hi + 2) w = Math.max(w, this.goal);
+    if (this.goal !== undefined && this.target < this.chosenFor) w = Math.min(w, this.goal);
     if (this.first) w = Math.min(w, this.start * this.watts); // never open harder than the start setting
     this.chosenFor = this.target; this.first = false;
     return clamp(w, lo, hi);
@@ -59,16 +64,27 @@ export class StepController extends CruiseController {
     this.offset += S.trackBase * miss * dt;
 
     let state = 'holding';
+    if (this.warming) {
+      this.warm += dt;
+      if (this.filtered >= this.target - 2 || this.warm > S.warmMax) { this.warming = this.first = false; this.pick = true; }
+      else {
+        this.pick = false;
+        if (t - this.changed >= S.warmStep && this.settled(this.goal) < this.target && this.goal < hi) {
+          const need = Math.ceil((this.target - this.offset) / S.gain / size) * size;
+          this.goal = Math.min(hi, this.goal + clamp(need - this.goal, size, 20)); this.changed = t;
+        }
+      }
+    }
     if (this.ended && t - this.changed > S.recheck) this.pick = true;
     if (this.pick) { this.pick = false; this.goal = this.choose(lo, hi); this.changed = t; }
-    else if (t - this.changed >= S.wait) {
+    else if (!this.warming && t - this.changed >= S.wait) {
       const soon = this.model + (this.settled(this.goal) - this.model) * (1 - Math.exp(-S.ahead / S.tau));
       if (soon > this.hi + S.margin && this.goal > lo) { this.goal = Math.max(lo, this.goal - size); this.changed = t; this.eased = t; }
       else if (this.age > S.warmup && soon < this.lo - S.gain * size / 2 - 2 && this.settled(this.goal + size) < this.hi - S.margin && this.goal < hi) { this.goal = Math.min(hi, this.goal + size); this.changed = t; this.raised = t; }
     }
     this.goal = clamp(this.goal, lo, hi);
     this.u = clamp(this.u + clamp(this.goal - this.u, -S.down * dt, S.up * dt), lo, hi);
-    if (t - this.eased < 20) state = 'guard-high'; else if (t - this.raised < 20) state = 'guard-low';
+    if (this.warming) state = 'warming'; else if (t - this.eased < 20) state = 'guard-high'; else if (t - this.raised < 20) state = 'guard-low';
     if (this.goal >= hi - 1e-6 && this.settled(hi) < this.target - 5) state = 'at-max-step';
     if (this.goal <= lo + 1e-6 && this.settled(lo) > this.hi) state = 'at-min';
     return this.emit(this.u, state);

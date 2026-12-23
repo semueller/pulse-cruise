@@ -87,11 +87,11 @@ export const plausibleHr = (hr) => Number.isFinite(hr) && hr >= 35 && hr <= 230;
 export const METHODS = {
   power: { name: 'Target power', unit: 'W', step: 5, watts: 1, min: 25, max: 150, start: 50, bit: 3, test: [40, 110],
     encode: (v) => [0x05, v & 255, (v >> 8) & 255] },
-  res16: { name: 'Resistance level (format A)', unit: 'level', step: 1, watts: 16, idle: 44, min: 1, max: 16, start: 4, bit: 2, test: [2, 12],
+  res16: { name: 'Resistance level (format A)', unit: 'level', step: 1, watts: 16, idle: 44, min: 1, max: 16, start: 3, bit: 2, test: [2, 12],
     encode: (v) => [0x04, (v * 10) & 255, ((v * 10) >> 8) & 255] },
-  res8: { name: 'Resistance level (format B)', unit: 'level', step: 1, watts: 16, idle: 44, min: 1, max: 16, start: 4, bit: 2, test: [2, 12],
+  res8: { name: 'Resistance level (format B)', unit: 'level', step: 1, watts: 16, idle: 44, min: 1, max: 16, start: 3, bit: 2, test: [2, 12],
     encode: (v) => [0x04, v & 255] },
-  res8x10: { name: 'Resistance level (format C)', unit: 'level', step: 1, watts: 16, idle: 44, min: 1, max: 16, start: 4, bit: 2, test: [2, 12],
+  res8x10: { name: 'Resistance level (format C)', unit: 'level', step: 1, watts: 16, idle: 44, min: 1, max: 16, start: 3, bit: 2, test: [2, 12],
     encode: (v) => [0x04, Math.min(255, v * 10)] },
   grade: { name: 'Simulated hill', unit: '%', step: 0.5, watts: 18, min: 0, max: 8, start: 1, bit: 13, test: [0, 6],
     // wind 0, grade in 0.01 %, rolling resistance 0.0040, drag 0.51 kg/m

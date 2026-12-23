@@ -47,3 +47,43 @@ test('frozen cadence means stuck; real pedalling does not', () => {
   for (let t = 40; t < 200; t++) assert.equal(s.report(t % 14 ? 80 : 80.5, t), false);
   for (let t = 200; t < 300; t++) assert.equal(s.report(0, t), false); // standing still is not stuck
 });
+
+// The whole ride as the app runs it: warm-up, program clock, cooldown.
+function full({ id = 'P7', lo = 135, hi = 153, secs = 1680, cool = 127, gain = 0.9, base = 64, seed = 1, level = 3 } = {}) {
+  let s = seed * 7919 + 1; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647), gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(6.2832 * rnd());
+  const c = new StepController({ ...METHODS.res16, start: level, target: lo, ceiling: 200, lo, hi, warmup: true }), queue = Array(20).fill(0), log = []; let hr = 88, x = 0, out = 0, key, clock = 0, end = null;
+  for (let t = 0; t < 5000 && (end === null || t < end + 600); t++) {
+    const q = planAt(id, clock, secs, lo, hi), p = q.done ? { ...q, bpm: cool } : q, k = q.done ? 'done' : q.bar;
+    c.range(q.done ? cool - 10 : lo, q.done ? cool + 5 : hi); c.ended = q.done; if (q.done) end ??= t;
+    if (k !== key) { key = k; c.moveTo(p.bpm); }
+    queue.push(out ? 44 + 16.2 * out : 0); hr += (base + gain * queue.shift() + (3 * t) / 600 - hr) / 55; x = x * 0.95 + gauss() * 0.78;
+    const r = c.update({ t, hr: Math.round(hr + x), hrT: t, cadence: 80 }); out = r.output; if (!c.warming) clock++;
+    log.push({ t, hr: hr + x, out, state: r.state, clock, warming: c.warming, done: !!q.done, bpm: p.bpm });
+  }
+  return log;
+}
+test('warm-up holds the start level, and the clock waits for the first bar', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const log = full({ seed }), i = log.findIndex((r) => !r.warming); assert.ok(i > 60 && i < 300, `warm-up ${i} s`);
+    assert.ok(log.slice(5, i).every((r) => r.out === 3 && r.clock === 0)); assert.ok(log[i].hr > 128);
+  }
+});
+test('a warm-up that is too easy gets harder, and never lasts forever', () => {
+  const weak = full({ gain: 0.6, base: 70 }), i = weak.findIndex((r) => !r.warming); assert.ok(i > 0 && i < 600); assert.ok(weak[i].out > 3);
+  const never = full({ gain: 0.1, base: 60 }); assert.ok(never.findIndex((r) => !r.warming) <= 610);
+});
+test('cooldown settles near its target and stays easy', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const cd = full({ seed }).filter((r) => r.done), last = cd.slice(-240), mean = last.reduce((a, r) => a + r.hr, 0) / 240;
+    assert.ok(Math.abs(mean - 127) < 10, `cooldown ${mean}`); assert.ok(last.every((r) => r.out <= 2));
+  }
+});
+test('a higher bar does not start easier than the one before', () => {
+  let wrong = 0, n = 0;
+  for (let seed = 1; seed <= 20; seed++) { const log = full({ id: 'P13', seed }).filter((r) => !r.warming && !r.done); for (let i = 20; i < log.length; i++) if (log[i - 1].bpm < log[i].bpm && log[i + 15]) { n++; wrong += log[i + 15].out < log[i - 1].out; } }
+  assert.ok(wrong / n < 0.1, `${wrong} of ${n}`); console.log(`  easier at a higher bar: ${wrong} of ${n}`);
+});
+if (process.env.SPREAD) for (const [n, o] of Object.entries({ P7: {}, P12: { id: 'P12' }, P3: { id: 'P3' }, P6: { id: 'P6' } })) {
+  const a = Array.from({ length: 40 }, (_, i) => { const l = full({ ...o, seed: i + 1 }), p = l.filter((r) => !r.warming && !r.done); return [l.findIndex((r) => !r.warming), Math.max(...p.map((r) => r.hr)) - 153, p.filter((r) => r.hr > 156).length, changes(p), p.filter((r) => r.hr < 130).length]; });
+  console.log(n, ['warm-up s', 'peak over max', 's >max+3', 'changes', 's <min-5'].map((x, j) => { const v = a.map((r) => r[j]).sort((p, q) => p - q); return `${x}: ${v[20].toFixed(0)} (worst ${v[39].toFixed(0)})`; }).join(' | '), full({ ...o }).filter((r, i) => i % 105 === 60).map((r) => r.out).join(''));
+}
