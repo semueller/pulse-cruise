@@ -1,5 +1,6 @@
 // The ET 6 console's own programs: 16 bars, 1 to 5 high. Here a bar is a heart rate, not a resistance:
-// 1 bar is the easiest heart rate the rider chose, 5 bars the hardest. P1 holds one steady target.
+// the lowest bar of a program is the easiest heart rate the rider chose, its highest the hardest, even
+// where the console's shape uses only some of the 5 heights. P1 holds one steady target.
 const P = {
   P2: '1111222333444555', P3: '1112223333222111', P4: '2454245424542454', P5: '5543322112233455',
   P6: '1233444444443321', P7: '1122334455554432', P8: '1122334554332211', P9: '1234512345123451',
@@ -12,12 +13,14 @@ export const NAMES = {
   P9: 'Ramps up', P10: 'Ramps down', P11: 'Long top', P12: 'Intervals', P13: 'Late climb',
 };
 
-export const barBpm = (bar, easy, hard) => Math.round(easy + ((bar - 1) / 4) * (hard - easy));
+// How far a bar is between the lowest (0) and the highest (1) bar of its program.
+export const share = (id, bar) => { const b = PROGRAMS[id], lo = Math.min(...b); return (bar - lo) / (Math.max(...b) - lo); };
+export const barBpm = (id, bar, easy, hard) => Math.round(easy + share(id, bar) * (hard - easy));
 
 // Where a program stands after `t` seconds, when one pass through its bars takes `seconds` and is
 // ridden `cycles` times. After the last bar it stays at the easiest heart rate.
 export function planAt(id, t, seconds, easy, hard, cycles = 1) {
   const bars = PROGRAMS[id], len = seconds / bars.length, i = Math.floor(t / len);
   if (i >= bars.length * cycles) return { done: true, bpm: easy };
-  return { done: false, bpm: barBpm(bars[i % bars.length], easy, hard), bar: (i % bars.length) + 1, of: bars.length, cycle: Math.floor(i / bars.length) + 1, left: (i + 1) * len - t };
+  return { done: false, bpm: barBpm(id, bars[i % bars.length], easy, hard), bar: (i % bars.length) + 1, of: bars.length, cycle: Math.floor(i / bars.length) + 1, left: (i + 1) * len - t };
 }

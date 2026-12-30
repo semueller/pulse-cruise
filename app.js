@@ -8,7 +8,7 @@ import { EVERY, wattsOnTarget } from './history.js';
 import { putCurve } from './storage.js';
 import { pastRides } from './past.js';
 import { BASES, defaultZones, validZones, zoneOf, zoneText, zoneRange, zoneMiddle } from './zones.js';
-import { PROGRAMS, NAMES, planAt, barBpm } from './programs.js';
+import { PROGRAMS, NAMES, planAt, share } from './programs.js';
 import { Rider } from './simulator.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +28,7 @@ const SAY = {
 };
 
 // ---------- diagnostics ----------
-const VERSION = 17, RELEASED = '2026-12-23'; // the number matches the cache name in sw.js
+const VERSION = 18, RELEASED = '2026-12-30'; // the number matches the cache name in sw.js
 // Kept on this device, because Android may reload the page after switching apps.
 const lines = store.get('log', []).slice(-1000);
 const saveLog = () => store.set('log', lines);
@@ -202,7 +202,7 @@ const plan = (t) => { const p = planAt(program, t, minutes * 60, low(), target, 
 const planSeconds = () => minutes * 60 * cycles;
 // The heart rate to aim for right now: the steady target, or the current bar of the program.
 const goal = () => (program === 'P1' ? target : plan(progTime).bpm);
-const barsSvg = (id) => `<svg class="bars" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true">${(PROGRAMS[id] ?? Array(16).fill(3)).map((b, i) => `<rect x="${i * 4}" y="${20 - b * 4}" width="3" height="${b * 4}"/>`).join('')}</svg>`;
+const barsSvg = (id) => `<svg class="bars" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true">${(PROGRAMS[id]?.map((b) => 1 + 4 * share(id, b)) ?? Array(16).fill(3)).map((b, i) => `<rect x="${i * 4}" y="${20 - b * 4}" width="3" height="${b * 4}"/>`).join('')}</svg>`;
 function showProgram() {
   const steady = program === 'P1', bars = PROGRAMS[program];
   $('progName').innerHTML = `${program}, ${NAMES[program].toLowerCase()}${barsSvg(program)}`;
@@ -214,7 +214,7 @@ function showProgram() {
   $('zoneHint').textContent = steady ? 'Tap a zone to aim for its middle.' : anchor ? 'Tap a second zone to widen the range.' : 'Tap one zone, or two for a range.';
   $('progSet').hidden = steady;
   $('minutesOut').textContent = minutes; $('cyclesOut').textContent = cycles; $('cyclesLabel').textContent = cycles === 1 ? 'cycle' : 'cycles'; $('totalOut').textContent = minutes * cycles < 60 ? `${minutes * cycles} min` : `${Math.floor((minutes * cycles) / 60)} h ${(minutes * cycles) % 60} min`;
-  if (!steady) $('progInfo').textContent = `${barBpm(Math.min(...bars), low(), target)} to ${barBpm(Math.max(...bars), low(), target)} bpm, ${clockText((minutes * 60) / bars.length)} per bar. Effort stays the same for a whole bar, and your heart rate follows. The clock starts after the warm-up, once you reach the first bar; a cooldown at ${cool()} bpm follows.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
+  if (!steady) $('progInfo').textContent = `${low()} to ${target} bpm, ${clockText((minutes * 60) / bars.length)} per bar. Effort stays the same for a whole bar, and your heart rate follows. The clock starts after the warm-up, once you reach the first bar; a cooldown at ${cool()} bpm follows.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
   for (const b of $('progList').children) b.setAttribute('aria-pressed', b.dataset.id === program);
   draw();
 }
