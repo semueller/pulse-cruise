@@ -42,6 +42,22 @@ test('a level set on the bike holds until the next bar', () => {
   const c = new StepController({ ...METHODS.res16, target: 140, ceiling: 200, lo: 120, hi: 150 }); let r; const go = (a, b) => { for (let t = a; t < b; t++) r = c.update({ t, hr: 135, hrT: t, cadence: 80 }); };
   go(0, 60); const before = r.output; c.adopt(before - 1); go(60, 90); assert.equal(r.output, before - 1); c.moveTo(150); go(90, 120); assert.ok(r.output >= before - 1);
 });
+const steady = (c, a, b, hr) => { let r; for (let t = a; t < b; t++) r = c.update({ t, hr, hrT: t, cadence: 80 }); return r; };
+const bar = (o = {}) => new StepController({ ...METHODS.res16, target: 140, ceiling: 200, lo: 120, hi: 150, ...o });
+test('a level set by hand holds through bars of the same height, until the goal changes', () => {
+  const c = bar(); steady(c, 0, 60, 135); c.adopt(1);
+  for (let k = 0; k < 4; k++) { c.moveTo(140); assert.equal(steady(c, 60 + k * 105, 165 + k * 105, 115).output, 1); }
+  c.moveTo(150); assert.ok(steady(c, 480, 560, 115).output > 1);
+});
+test('a level set by hand is still eased at max, and the safety limit wins', () => {
+  const c = bar(); steady(c, 0, 60, 135); c.adopt(9); assert.ok(steady(c, 60, 400, 149).output < 9);
+  const d = bar({ ceiling: 160 }); steady(d, 0, 60, 135); d.adopt(9); assert.deepEqual(steady(d, 60, 90, 170), { output: 1, state: 'too-high' });
+});
+test('a level set by hand holds in the warm-up, and the rider can end the warm-up', () => {
+  const c = bar({ warmup: true }); steady(c, 0, 30, 90); c.adopt(2); assert.equal(steady(c, 30, 300, 95).output, 2); assert.ok(c.warming);
+  c.begin(); assert.equal(steady(c, 300, 330, 95).output, 2); assert.equal(c.warming, false);
+  const d = bar({ warmup: true }); steady(d, 0, 30, 90); d.begin(); assert.ok(steady(d, 30, 90, 100).output >= 1); assert.equal(d.warming, false);
+});
 test('frozen cadence means stuck; real pedalling does not', () => {
   const s = new StuckConsole(); for (let t = 0; t < 29; t++) assert.equal(s.report(78, t), false); s.report(78, 29); assert.equal(s.report(78, 30), true); assert.equal(s.report(78.5, 31), false);
   for (let t = 40; t < 200; t++) assert.equal(s.report(t % 14 ? 80 : 80.5, t), false);

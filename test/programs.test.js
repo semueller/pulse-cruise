@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PROGRAMS, planAt, barBpm } from '../programs.js';
+import { PROGRAMS, planAt, barBpm, nextChange } from '../programs.js';
 import { StepController } from '../steps.js';
 import { Rider } from '../simulator.js';
 import { METHODS } from '../protocol.js';
@@ -55,4 +55,9 @@ test('trend ignores short program bars but accepts a long plateau', () => {
 test('exports from before programs still load', () => {
   const old = 'ride_start,elapsed_s,heart_rate_bpm,target_bpm,power_w,cadence_rpm,effort_set,distance_m,effort_unit\n2026-12-22T10:00:00.000Z,900,,,80,,4,5000,level\n';
   assert.equal(fromCsv(old)[0].ride.metres, 5000); assert.equal('program' in fromCsv(old)[0].ride, false);
+});
+test('next change of goal: merges equal bars, crosses cycles, ends in the cooldown', () => {
+  const n = (t, cycles = 1) => nextChange('P3', t, 1600, 130, 150, cycles, 127); // 100 s per bar, 1112223333222111
+  assert.deepEqual(n(0), { bpm: 140, left: 300, last: false }); assert.deepEqual(n(650), { bpm: 140, left: 350, last: false });
+  assert.deepEqual(n(1350), { bpm: 127, left: 250, last: true }); assert.deepEqual(n(1350, 2), { bpm: 140, left: 550, last: false });
 });

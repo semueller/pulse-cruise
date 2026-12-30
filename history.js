@@ -40,7 +40,8 @@ export function trends(rides) {
   return out;
 }
 
-const COLS = ['ride_start', 'elapsed_s', 'heart_rate_bpm', 'target_bpm', 'power_w', 'cadence_rpm', 'effort_set', 'distance_m', 'effort_unit', 'program'];
+const COLS = ['ride_start', 'elapsed_s', 'heart_rate_bpm', 'target_bpm', 'power_w', 'cadence_rpm', 'effort_set', 'distance_m', 'effort_unit', 'program', 'feel'];
+export const FEEL = { easy: 'Felt too easy', right: 'Felt right', hard: 'Felt too hard' };
 const cell = (v) => (v === null || v === undefined ? '' : String(Math.round(v * 10) / 10));
 
 // One line per saved row. Rides without a curve get a single line holding their totals.
@@ -49,7 +50,7 @@ export function toCsv(rides, curves) {
   for (const r of [...rides].sort((a, b) => a.id - b.id)) {
     const c = curves.get(r.id), start = new Date(r.id).toISOString();
     const rows = c?.rows.length ? c.rows : [[r.seconds, null, null, r.power, null, r.level, r.metres]];
-    for (const row of rows) lines.push([start, ...row.map(cell), c?.unit ?? (r.level === null ? '' : 'level'), r.program ?? ''].join(','));
+    for (const row of rows) lines.push([start, ...row.map(cell), c?.unit ?? (r.level === null ? '' : 'level'), r.program ?? '', r.feel ?? ''].join(','));
   }
   return `${lines.join('\n')}\n`;
 }
@@ -67,14 +68,14 @@ export function fromCsv(text) {
     const f = split(l), id = Date.parse(f[at[0]]);
     const n = at.slice(1, 8).map((i) => { const s = f[i] ?? '', v = Number(sep === ';' ? s.replace(',', '.') : s); return s === '' || !Number.isFinite(v) ? null : v; });
     if (!Number.isFinite(id) || n[T] === null) continue;
-    const g = found.get(id) ?? { unit: ['W', 'level', '%'].includes(f[at[8]]) ? f[at[8]] : '', program: /^P\d+$/.test(f[at[9]]) ? f[at[9]] : null, rows: [] };
+    const g = found.get(id) ?? { unit: ['W', 'level', '%'].includes(f[at[8]]) ? f[at[8]] : '', program: /^P\d+$/.test(f[at[9]]) ? f[at[9]] : null, feel: Object.hasOwn(FEEL, f[at[10]] ?? '') ? f[at[10]] : null, rows: [] };
     g.rows.push(n); found.set(id, g);
   }
-  return [...found].map(([id, { unit, program, rows }]) => {
+  return [...found].map(([id, { unit, program, feel, rows }]) => {
     rows.sort((a, b) => a[T] - b[T]);
     const last = rows.at(-1);
     return {
-      ride: { id, seconds: last[T], metres: last[METRES] ?? 0, power: mean(rows, WATTS), level: unit === 'level' ? mean(rows, EFFORT) : null, trend: wattsOnTarget(rows), entered: true, ...(program && { program }) },
+      ride: { id, seconds: last[T], metres: last[METRES] ?? 0, power: mean(rows, WATTS), level: unit === 'level' ? mean(rows, EFFORT) : null, trend: wattsOnTarget(rows), entered: true, ...(program && { program }), ...(feel && { feel }) },
       curve: rows.length > 1 ? { unit, rows } : null,
     };
   });

@@ -26,13 +26,19 @@ export class StepController extends CruiseController {
   constructor(o) { super(o); this.lo = o.lo; this.hi = o.hi; this.prior = S.base + S.gain * (o.idle ?? 0); this.forget(); this.age = 0; this.warming = !!o.warmup; this.warm = 0; }
 
   // Start over with learning the rider.
-  forget() { this.offset = this.prior; this.pick = this.first = true; }
+  forget() { this.offset = this.prior; this.pick = this.first = true; this.held = false; }
   range(lo, hi) { this.lo = lo; this.hi = hi; }
-  // A new bar (also one of the same height: time to correct for drift).
-  moveTo(target) { this.target = target; this.pick = true; }
-  setTarget(target, ceiling) { this.target = target; this.ceiling = ceiling; this.pick = true; }
-  resume() { super.resume(); this.model = null; this.pick = true; }
-  adopt(value) { super.adopt(value); this.pick = false; } // the rider's choice holds until the next bar
+  // A new bar (also one of the same height: time to correct for drift, unless the rider set the level).
+  moveTo(target) {
+    if (this.held && target === this.target) return;
+    this.target = target; this.pick = true; this.held = false;
+  }
+  setTarget(target, ceiling) { this.ceiling = ceiling; this.target = target; this.pick = true; this.held = false; }
+  resume() { super.resume(); this.model = null; this.pick = true; this.held = false; }
+  // The rider's choice holds until the goal changes. Only the guard at max may still ease it.
+  adopt(value) { super.adopt(value); this.pick = false; this.held = true; }
+  // End the warm-up: at the first bar, after too long, or because the rider says so.
+  begin() { this.warming = this.first = false; this.pick = !this.held; }
 
   settled(w) { return this.offset + S.gain * w; }
 
@@ -66,21 +72,21 @@ export class StepController extends CruiseController {
     let state = 'holding';
     if (this.warming) {
       this.warm += dt;
-      if (this.filtered >= this.target - 2 || this.warm > S.warmMax) { this.warming = this.first = false; this.pick = true; }
+      if (this.filtered >= this.target - 2 || this.warm > S.warmMax) this.begin();
       else {
         this.pick = false;
-        if (t - this.changed >= S.warmStep && this.settled(this.goal) < this.target && this.goal < hi) {
+        if (!this.held && t - this.changed >= S.warmStep && this.settled(this.goal) < this.target && this.goal < hi) {
           const need = Math.ceil((this.target - this.offset) / S.gain / size) * size;
           this.goal = Math.min(hi, this.goal + clamp(need - this.goal, size, 20)); this.changed = t;
         }
       }
     }
-    if (this.ended && t - this.changed > S.recheck) this.pick = true;
+    if (this.ended && !this.held && t - this.changed > S.recheck) this.pick = true;
     if (this.pick) { this.pick = false; this.goal = this.choose(lo, hi); this.changed = t; }
     else if (!this.warming && t - this.changed >= S.wait) {
       const soon = this.model + (this.settled(this.goal) - this.model) * (1 - Math.exp(-S.ahead / S.tau));
       if (soon > this.hi + S.margin && this.goal > lo) { this.goal = Math.max(lo, this.goal - size); this.changed = t; this.eased = t; }
-      else if (this.age > S.warmup && soon < this.lo - S.gain * size / 2 - 2 && this.settled(this.goal + size) < this.hi - S.margin && this.goal < hi) { this.goal = Math.min(hi, this.goal + size); this.changed = t; this.raised = t; }
+      else if (!this.held && this.age > S.warmup && soon < this.lo - S.gain * size / 2 - 2 && this.settled(this.goal + size) < this.hi - S.margin && this.goal < hi) { this.goal = Math.min(hi, this.goal + size); this.changed = t; this.raised = t; }
     }
     this.goal = clamp(this.goal, lo, hi);
     this.u = clamp(this.u + clamp(this.goal - this.u, -S.down * dt, S.up * dt), lo, hi);

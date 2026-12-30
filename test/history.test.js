@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wattsOnTarget, trends, toCsv, fromCsv } from '../history.js';
+import { smooth, courseScale } from '../charts.js';
 const rows = (secs, f) => Array.from({ length: secs / 5 }, (_, i) => { const t = (i + 1) * 5, r = { hr: 125, target: 125, w: 100, ...f(t) }; return [t, r.hr, r.target, r.w, 70, 5, t * 7]; });
 test('warm-up and settling are left out', () => {
   const r = wattsOnTarget(rows(1200, (t) => (t < 400 ? { hr: 100, w: 60 } : t < 455 ? { w: 150 } : {})));
@@ -32,3 +33,13 @@ test('CSV saved again by a German Excel still loads', () => {
 });
 test('other files are refused', () => { assert.throws(() => fromCsv('a,b\n1,2')); assert.throws(() => fromCsv('')); });
 test('size of an hour', () => { const n = toCsv([ride], new Map([[id, { unit: 'level', rows: rows(3600, () => ({ hr: 125.4, w: 101.3 })) }]])).length; console.log(`  1 h = ${(n / 1024).toFixed(0)} KB`); assert.ok(n < 60000); });
+test('how a ride felt survives export and import; unknown words do not', () => {
+  const r = { id: 1e12, seconds: 900, metres: 5000, power: 80, level: 4 };
+  assert.equal(fromCsv(toCsv([{ ...r, feel: 'hard' }], new Map()))[0].ride.feel, 'hard');
+  for (const feel of ['x', 'toString', undefined]) assert.equal('feel' in fromCsv(toCsv([{ ...r, feel }], new Map()))[0].ride, false);
+});
+test('curve over the program: averaged, gaps kept, scale holds every reading', () => {
+  const c = Array.from({ length: 30 }, (_, t) => [t, t % 2 ? 131 : 129]);
+  assert.deepEqual(smooth(c, 10), [[9, 130], [19, 130], [29, 130]]); assert.deepEqual(smooth([[0, 130], [1, null], [2, null], [3, 140]], 10), [[0, 130], [1, null], [3, 140]]); assert.deepEqual(smooth([], 10), []);
+  assert.deepEqual(courseScale(130, 150, []), { bottom: 124.4, top: 155.6 }); assert.equal(courseScale(130, 150, [[0, 170]]).top, 172);
+});

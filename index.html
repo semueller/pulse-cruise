@@ -12,7 +12,8 @@
 </head>
 <body>
 <main>
-  <p id="alert" role="alert" hidden></p>
+  <p id="alert" role="alert" hidden><b id="alertTitle"></b> <span id="alertText"></span></p>
+  <p id="say" class="sr" role="status"></p>
 
   <section id="todo" hidden>
     <h2 id="todoTitle">Enter this ride in Garmin Connect</h2>
@@ -66,56 +67,68 @@
   </section>
 
   <section id="ride" hidden>
-    <div class="hero">
-      <div id="hr" class="hr" aria-label="Heart rate">--</div>
-      <div class="unit">bpm <span id="hrSource"></span></div>
-    </div>
-    <p id="state" class="state" role="status">Ready when you are.</p>
+    <h1>Today's ride</h1>
+    <p class="ready"><span id="bikeState"></span><span id="hrState"></span></p>
+    <h2>Heart rate</h2>
     <div id="zones" class="zones" role="group" aria-label="Heart rate zones"></div>
-    <p id="zoneHint" class="hint"></p>
+    <p id="zoneHint" class="hint" role="status"></p>
     <div id="targets" class="targets">
-      <div class="target" id="minBox">
-        <button id="minDown" aria-label="Lower minimum">−</button>
-        <div><span id="min">105</span><small id="minLabel"></small></div>
-        <button id="minUp" aria-label="Raise minimum">+</button>
+      <div class="target" id="minBox"><button id="minDown" aria-label="Lower minimum">−</button><div><span id="min">105</span><small id="minLabel"></small></div><button id="minUp" aria-label="Raise minimum">+</button></div>
+      <div class="target"><button id="down" aria-label="Lower target">−</button><div><span id="target">125</span><small id="targetLabel"></small></div><button id="up" aria-label="Raise target">+</button></div>
+    </div>
+    <h2>Program</h2>
+    <button id="progBtn" class="pick" aria-expanded="false" aria-controls="progList"><span class="pickTop"><span id="progName"></span><span class="change">Change</span></span><span id="progBars"></span></button>
+    <div id="progList" class="progs" hidden></div>
+    <div id="progSet" hidden>
+      <div class="targets two">
+        <div class="target"><button id="minutesDown" aria-label="Shorter cycle">−</button><div><span id="minutesOut"></span><small>min per cycle</small></div><button id="minutesUp" aria-label="Longer cycle">+</button></div>
+        <div class="target"><button id="cyclesDown" aria-label="Fewer cycles">−</button><div><span id="cyclesOut"></span><small id="cyclesLabel"></small></div><button id="cyclesUp" aria-label="More cycles">+</button></div>
       </div>
-      <div class="target">
-        <button id="down" aria-label="Lower target">−</button>
-        <div><span id="target">125</span><small id="targetLabel"></small></div>
-        <button id="up" aria-label="Raise target">+</button>
+      <p id="progInfo" class="hint"></p>
+    </div>
+    <div class="foot">
+      <p id="total" class="total"><span>With warm-up and cooldown</span><b id="totalOut"></b></p>
+      <button id="go" class="big">Start</button>
+    </div>
+  </section>
+
+  <section id="live" hidden data-phase="ride">
+    <div class="lvLeft">
+      <p class="lvHead"><span id="lvName"></span><span class="info"><span id="lvInfoA"></span><b id="lvInfoB"></b><span id="lvInfoC"></span></span></p>
+      <div class="lvPulse"><span id="lvHr" aria-label="Heart rate">--</span><div class="aim"><b id="lvZone" class="zoneTag"></b><span id="lvGoal" aria-label="Goal"></span><small id="lvGoalZone"></small></div></div>
+      <div class="lvCard">
+        <div id="lvWhen" class="when"><span><b id="lvClock"></b> <small id="lvClockLabel"></small></span><span class="then"><small id="lvAsideLabel"></small> <b id="lvAside"></b></span></div>
+        <div id="lvStrip" class="strip" aria-hidden="true"></div>
+        <div id="lvMeter" class="meter" aria-hidden="true"><i id="lvMeterFill"></i></div>
+      </div>
+      <div id="lvLevelBox" class="level">
+        <b id="lvLevel"></b><i class="tri"></i><span class="what"><span id="lvLevelName">Level</span><span id="lvNote"></span></span>
+        <button id="lvEasier" aria-label="Easier">−</button><button id="lvHarder" aria-label="Harder">+</button>
       </div>
     </div>
-    <p id="planNow" class="read" hidden></p>
-    <div id="picker">
-      <button id="progBtn" class="pick" aria-expanded="false" aria-controls="progList"><span>Program</span><span id="progName"></span></button>
-      <div id="progList" class="progs" hidden></div>
-      <div id="progSet" hidden>
-        <div class="targets two">
-          <div class="target">
-            <button id="minutesDown" aria-label="Shorter cycle">−</button>
-            <div><span id="minutesOut"></span><small>min per cycle</small></div>
-            <button id="minutesUp" aria-label="Longer cycle">+</button>
-          </div>
-          <div class="target">
-            <button id="cyclesDown" aria-label="Fewer cycles">−</button>
-            <div><span id="cyclesOut"></span><small id="cyclesLabel"></small></div>
-            <button id="cyclesUp" aria-label="More cycles">+</button>
-          </div>
-        </div>
-        <p class="total"><span>Program time</span><span id="totalOut"></span></p>
-        <p id="progInfo" class="hint"></p>
+    <div class="lvRight">
+      <div class="course"><canvas id="lvCourse" role="img" aria-label="Your heart rate against the goal, and the level below it"></canvas></div>
+      <dl id="lvStats" class="stats"><div><dd id="lvWatts">--</dd><dt>watts</dt></div><div><dd id="lvRpm">--</dd><dt>rpm</dt></div><div><dd id="lvKm">--</dd><dt>km</dt></div></dl>
+      <div id="lvSteps" class="steps" hidden>
+        <div class="step" id="lvMinBox"><button id="lvMinDown" aria-label="Lower minimum">−</button><div><small>min</small> <b id="lvMin"></b></div><button id="lvMinUp" aria-label="Raise minimum">+</button></div>
+        <div class="step"><button id="lvMaxDown" aria-label="Lower maximum">−</button><div><small id="lvMaxLabel">max</small> <b id="lvMax"></b></div><button id="lvMaxUp" aria-label="Raise maximum">+</button></div>
+      </div>
+      <div class="acts">
+        <button id="lvAdjust" class="big quiet"></button><button id="lvBegin" class="big quiet wide">Start program now</button><button id="lvStop" class="big quiet">Pause</button>
+        <button id="lvFinish" class="big">Finish ride</button><button id="lvMore" class="big quiet"></button>
+        <button id="lvContinue" class="big">Continue</button><button id="lvCool" class="big quiet">Cooldown</button><button id="lvEnd" class="big quiet">End ride</button>
       </div>
     </div>
-    <button id="go" class="big">Start</button>
-    <button id="fresh" class="link" hidden>Start a new ride instead</button>
-    <canvas id="chart" role="img" aria-label="Heart rate against target, and effort, over the ride"></canvas>
-    <dl class="stats">
-      <div><dt>Effort set</dt><dd id="effort">--</dd></div>
-      <div><dt>Power</dt><dd id="power">--</dd></div>
-      <div><dt>Cadence</dt><dd id="cadence">--</dd></div>
-      <div><dt>Time</dt><dd id="time">0:00</dd></div>
-    </dl>
-    <button id="connectWatch" class="link">Connect watch directly</button>
+  </section>
+
+  <section id="done" hidden>
+    <h1>Ride done</h1>
+    <p id="doneWhat" class="lead"></p>
+    <dl class="stats"><div><dd id="doneTime"></dd><dt>total time</dt></div><div><dd id="doneIn"></dd><dt id="doneInLabel"></dt></div><div><dd id="donePeak"></dd><dt>highest bpm</dt></div></dl>
+    <div class="panel"><canvas id="doneCourse" role="img" aria-label="Your heart rate over the program"></canvas></div>
+    <div id="feelBox"><h2>How did it feel?</h2><div id="feel" class="feel" role="group" aria-label="How did it feel"><button data-v="easy">Too easy</button><button data-v="right">Right</button><button data-v="hard">Too hard</button></div></div>
+    <div id="doneFoot" class="row"><button id="doneExport" class="big quiet">Export CSV</button><button id="doneNew" class="big quiet">New ride</button></div>
+    <p id="doneMsg" class="hint" role="status"></p>
   </section>
 
   <details id="settings" hidden>
@@ -127,6 +140,7 @@
     <label>Cooldown, bpm <input id="cool" type="number" inputmode="numeric" min="80" max="180"></label>
     <button id="editHr" class="link">Heart rate zones</button>
     <p id="methodText" class="hint"></p>
+    <button id="connectWatch" class="link">Connect watch directly</button><br>
     <button id="retest" class="link">Repeat the control test</button>
   </details>
   <details id="past">

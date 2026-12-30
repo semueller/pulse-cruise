@@ -1,5 +1,5 @@
 // The "Past rides" panel: trend, list, export and import.
-import { trends, toCsv, fromCsv } from './history.js';
+import { trends, toCsv, fromCsv, FEEL } from './history.js';
 import { getCurve, putCurve, allCurves } from './storage.js';
 import { drawTrend, drawRide } from './charts.js';
 import { describe } from './totals.js';
@@ -30,6 +30,7 @@ export function pastRides({ getRides, setRides, store }) {
     box.ontoggle = async () => {
       if (!box.open || box.children.length > 1) return;
       box.append(make('p', d.line));
+      if (FEEL[r.feel]) box.append(make('p', FEEL[r.feel]));
       if (r.trend) box.append(make('p', `${Math.round(r.trend.watts)} W at ${r.trend.target} bpm`));
       const c = await getCurve(r.id).catch(() => null);
       if (!c) { box.append(make('p', 'Only totals were saved for this ride.', 'hint')); return; }
@@ -56,14 +57,16 @@ export function pastRides({ getRides, setRides, store }) {
   $('pastAll').onclick = () => { all = true; show(); };
   addEventListener('resize', () => { if ($('past').open && !$('past').hidden) trend(); });
 
-  $('export').onclick = async () => {
+  // Saves the CSV file; returns what to tell the rider.
+  async function save() {
     try {
       const url = URL.createObjectURL(new Blob([toCsv(getRides(), await allCurves())], { type: 'text/csv' }));
       const a = make('a'); a.href = url; a.download = `pulse-cruise-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      store.set('exported', Date.now()); exported(); $('pastMsg').textContent = `Saved as ${a.download}.`;
-    } catch (e) { $('pastMsg').textContent = `Export failed: ${e.message}`; }
-  };
+      store.set('exported', Date.now()); exported(); return `Saved as ${a.download}.`;
+    } catch (e) { return `Export failed: ${e.message}`; }
+  }
+  $('export').onclick = async () => { $('pastMsg').textContent = await save(); };
   $('import').onclick = () => $('importFile').click();
   $('importFile').onchange = async () => {
     const file = $('importFile').files[0]; $('importFile').value = '';
@@ -81,5 +84,5 @@ export function pastRides({ getRides, setRides, store }) {
       $('pastMsg').textContent = added ? `Added ${added} ${added === 1 ? 'ride' : 'rides'}.` : 'Nothing new in this file.';
     } catch (e) { $('pastMsg').textContent = `Import failed: ${e.message}`; }
   };
-  return { refresh };
+  return { refresh, save };
 }

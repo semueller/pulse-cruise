@@ -24,3 +24,12 @@ export function planAt(id, t, seconds, easy, hard, cycles = 1) {
   if (i >= bars.length * cycles) return { done: true, bpm: easy };
   return { done: false, bpm: barBpm(id, bars[i % bars.length], easy, hard), bar: (i % bars.length) + 1, of: bars.length, cycle: Math.floor(i / bars.length) + 1, left: (i + 1) * len - t };
 }
+
+// The next time the goal really changes: bars of the same height count as one. After the last bar
+// comes the cooldown at `cool`.
+export function nextChange(id, t, seconds, easy, hard, cycles, cool) {
+  const bars = PROGRAMS[id], len = seconds / bars.length, n = bars.length * cycles, at = (k) => barBpm(id, bars[k % bars.length], easy, hard);
+  const now = Math.min(n - 1, Math.floor(t / len)); let k = now + 1;
+  while (k < n && at(k) === at(now)) k++;
+  return { bpm: k < n ? at(k) : cool, left: k * len - t, last: k >= n };
+}

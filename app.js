@@ -8,7 +8,9 @@ import { EVERY, wattsOnTarget } from './history.js';
 import { putCurve } from './storage.js';
 import { pastRides } from './past.js';
 import { BASES, defaultZones, validZones, zoneOf, zoneText, zoneRange, zoneMiddle } from './zones.js';
-import { PROGRAMS, NAMES, planAt, share } from './programs.js';
+import { PROGRAMS, NAMES, planAt, nextChange, share } from './programs.js';
+import { paint } from './live.js';
+import { drawCourse } from './charts.js';
 import { Rider } from './simulator.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,18 +19,8 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(`pulse:${k}`)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(`pulse:${k}`, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const SAY = {
-  starting: 'Starting.', 'waiting-hr': 'Waiting for your heart rate. Holding effort.',
-  'no-hr': 'No heart rate signal. Staying at an easy effort.', 'not-pedalling': 'Paused. Pedal to continue.',
-  'too-high': 'Over your safety limit. Easiest setting until you are back at target.',
-  raising: 'Bringing you up to target.', lowering: 'Easing off to bring you down.', 'on-target': 'On target.',
-  'at-max': 'At your hardest effort setting, still below target.', 'at-min': 'At the easiest setting, still above target.',
-  holding: 'Holding this effort.', 'guard-high': 'One step easier, to stay below your max.', 'guard-low': 'One step harder, to stay above your min.',
-  'at-max-step': 'At your hardest effort setting. This bar would need more.', stuck: 'Staying at the easiest setting.', warming: 'Warming up. The program starts when you reach its first bar.',
-};
-
 // ---------- diagnostics ----------
-const VERSION = 18, RELEASED = '2026-12-30'; // the number matches the cache name in sw.js
+const VERSION = 19, RELEASED = '2026-12-30'; // the number matches the cache name in sw.js
 // Kept on this device, because Android may reload the page after switching apps.
 const lines = store.get('log', []).slice(-1000);
 const saveLog = () => store.set('log', lines);
@@ -48,23 +40,26 @@ log(`--- opened ${new Date().toLocaleString()}, version ${VERSION} (${RELEASED})
 if (store.get('version', VERSION) !== VERSION) log(`updated from version ${store.get('version')} to ${VERSION}`);
 store.set('version', VERSION);
 $('version').textContent = `Version ${VERSION}, released ${RELEASED}`;
-const alerts = {};
-function warn(key, text) {
-  if (text) alerts[key] = text; else delete alerts[key];
-  const all = Object.values(alerts);
-  $('alert').hidden = !all.length;
-  if ($('alert').textContent !== all.join(' ')) $('alert').textContent = all.join(' ');
+// One banner at a time, the most important first. 'pause' is information, the others are warnings.
+const ORDER = ['limit', 'stuck', 'lost', 'bike', 'cmd', 'nohr', 'watch', 'connect', 'pause'], alerts = {};
+function warn(key, title, text = '') {
+  if (title) alerts[key] = [title, text]; else delete alerts[key];
+  const top = ORDER.find((k) => alerts[k]), [a, b] = alerts[top] ?? ['', ''], calm = top === 'pause';
+  $('alert').className = calm ? 'calm' : ''; $('alert').setAttribute('role', calm ? 'group' : 'alert'); // its clock must not be read out every second
+  $('alert').hidden = !top;
+  if ($('alertTitle').textContent !== a) $('alertTitle').textContent = a;
+  if ($('alertText').textContent !== b) $('alertText').textContent = b;
 }
 
 // ---------- state ----------
 let bike, watch, demo = null, method = null, ctl = null, sent = null, sending = false;
-let desired = null, rideStart = 0, elapsed = 0, vt = 0, lastBike = null, cadenceWorks = false, bikeInfo = {}, history = [];
+let desired = null, rideStart = 0, elapsed = 0, vt = 0, lastBike = null, cadenceWorks = false, bikeInfo = {}, screen = 'setup';
 const hr = { watch: null, bike: null };
 let target = store.get('target', 125), ceiling = store.get('ceiling', 200), zones = store.get('zones', null);
 const now = () => (demo ? vt : performance.now() / 1000);
 
 // Two independent sources for "the rider pressed a button on the console".
-let syncData = new ConsoleSync(), syncStatus = new ConsoleSync(), noticeUntil = 0;
+let syncData = new ConsoleSync(), syncStatus = new ConsoleSync();
 const stuck = new StuckConsole();
 function consoleChange(sync, raw, source) {
   const v = METHODS[method] ? sync.report(raw, now()) : null;
@@ -72,9 +67,7 @@ function consoleChange(sync, raw, source) {
   log(`console changed to ${v} (${source}), app had ${sent}`);
   if (sending) return;
   sent = desired = v; syncData.v = v; syncStatus.v = v;
-  if (!ctl) return;
-  ctl.adopt(v); noticeUntil = now() + 6;
-  $('state').textContent = `Following your change on the bike: ${v} ${METHODS[method].unit}.`;
+  if (ctl) ctl.adopt(v);
 }
 function onBikeData(d) {
   lastBike = now(); Object.assign(bikeInfo, d);
@@ -93,7 +86,7 @@ function checkLost() {
   if (syncData.settled) warn('lost');
   if (!ctl || sending || !syncData.lost(now()) || (syncData.scale === null && syncData.tries >= 3)) return;
   syncData.tries++; log(`level ${syncData.v} did not arrive, bike reports ${syncData.last}; sending again (${syncData.tries})`);
-  if (syncData.actual !== null && syncData.tries >= 2) warn('lost', `The bike is not following: the app asked for level ${syncData.v}, the bike is at ${syncData.actual}. Change it on the bike, or slow down.`);
+  if (syncData.actual !== null && syncData.tries >= 2) warn('lost', 'Bike not following', `Still at ${syncData.actual}. Press ${syncData.actual > syncData.v ? '−' : '+'} on the bike.`);
   sent = null; push(desired);
 }
 // The watch itself wins over the bike's relayed value while it is fresh.
@@ -124,10 +117,10 @@ function record() {
 }
 function showTodo() {
   const list = pending(rides), r = list[0];
-  const busy = !!ctl || !$('test').hidden || !$('intro').hidden;
-  $('todo').hidden = !r || busy;
-  $('undoBar').hidden = !undoId || !!ctl;
-  $('past').hidden = busy; past.refresh();
+  const home = screen === 'setup' || screen === 'ride';
+  $('todo').hidden = !r || !(home || (screen === 'done' && !demo && r.id === ride?.id));
+  $('undoBar').hidden = !undoId || !(home || screen === 'done');
+  $('past').hidden = !home; past.refresh();
   if (!r) return;
   const d = describe(r);
   $('todoWhen').textContent = new Date(r.id).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -181,57 +174,59 @@ $('cool').onchange = () => { coolBpm = Math.round(num('cool', 80, 180, coolBpm))
 function setTarget(v) {
   target = Math.max(75, Math.min(ceiling - 5, v)); store.set('target', target);
   $('target').textContent = target;
-  if (ctl && program === 'P1') ctl.setTarget(target, ceiling); else if (ctl) ctl.ceiling = ceiling; // a program follows in tick()
+  if (ctl && program === 'P1') ctl.setTarget(goal(), ceiling); else if (ctl) ctl.ceiling = ceiling; // a program follows in tick()
   showProgram();
 }
-$('down').onclick = () => { anchor = null; setTarget(target - 1); };
-$('up').onclick = () => {
-  anchor = null;
-  if (target + 1 > ceiling - 5) $('state').textContent = 'The target must stay 5 below your safety limit. Raise the limit in Settings.';
+$('down').onclick = $('lvMaxDown').onclick = () => { anchor = null; setTarget(target - 1); };
+$('up').onclick = $('lvMaxUp').onclick = () => {
+  anchor = null; const top = target + 1 > ceiling - 5;
   setTarget(target + 1);
+  if (top) $('zoneHint').textContent = $('say').textContent = 'The target must stay 5 below your safety limit. Raise the limit in Settings.';
 };
 
 // ---------- programs ----------
-let program = store.get('program', 'P1'), easy = store.get('easy', 105), minutes = Math.min(60, store.get('minutes', 32)), cycles = store.get('cycles', 1), progTime = 0, barKey = null, coolSince = null;
+let program = store.get('program', 'P1'), easy = store.get('easy', 105), minutes = Math.min(60, store.get('minutes', 32)), cycles = store.get('cycles', 1), barKey = null;
+let cooling = false, extra = 0, progTime = 0, warmTime = 0, coolTime = 0; // where this ride stands; `extra` cycles are added on the way
 if (!PROGRAMS[program]) program = 'P1';
 const low = () => Math.min(easy, target - 5);
 let coolBpm = store.get('cool', 127);
-const cool = () => Math.min(coolBpm, low());
-// After the last bar comes the cooldown, until the rider stops.
-const plan = (t) => { const p = planAt(program, t, minutes * 60, low(), target, cycles); return p.done ? { ...p, bpm: cool() } : p; };
-const planSeconds = () => minutes * 60 * cycles;
+const cool = () => Math.min(coolBpm, program === 'P1' ? target - 5 : low());
+const laps = () => cycles + extra, planSeconds = () => minutes * 60 * laps();
+// The current bar. After the last one, or when the rider asks for it, comes the cooldown.
+const plan = () => (cooling ? { done: true, bpm: cool() } : planAt(program, Math.min(progTime, planSeconds() - 0.01), minutes * 60, low(), target, laps()));
 // The heart rate to aim for right now: the steady target, or the current bar of the program.
-const goal = () => (program === 'P1' ? target : plan(progTime).bpm);
+const goal = () => (program !== 'P1' ? plan().bpm : cooling ? cool() : target);
 const barsSvg = (id) => `<svg class="bars" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true">${(PROGRAMS[id]?.map((b) => 1 + 4 * share(id, b)) ?? Array(16).fill(3)).map((b, i) => `<rect x="${i * 4}" y="${20 - b * 4}" width="3" height="${b * 4}"/>`).join('')}</svg>`;
 function showProgram() {
   const steady = program === 'P1', bars = PROGRAMS[program];
-  $('progName').innerHTML = `${program}, ${NAMES[program].toLowerCase()}${barsSvg(program)}`;
+  $('progName').textContent = `${program} ${NAMES[program]}`; $('progBars').innerHTML = barsSvg(program);
   $('targetLabel').textContent = `${steady ? 'target' : 'max'}, ${zoneText(target, zones)}`;
   $('min').textContent = low(); $('minLabel').textContent = `min, ${zoneText(low(), zones)}`;
   $('minBox').hidden = steady; $('targets').classList.toggle('two', !steady);
   const from = zoneOf(steady ? target : low(), zones), to = zoneOf(target, zones);
   [...$('zones').children].forEach((b, i) => { b.setAttribute('aria-pressed', i + 1 >= from && i + 1 <= to); b.querySelector('small').textContent = i < 4 ? `${zones[i]}–${zones[i + 1] - 1}` : `${zones[4]}+`; });
   $('zoneHint').textContent = steady ? 'Tap a zone to aim for its middle.' : anchor ? 'Tap a second zone to widen the range.' : 'Tap one zone, or two for a range.';
-  $('progSet').hidden = steady;
-  $('minutesOut').textContent = minutes; $('cyclesOut').textContent = cycles; $('cyclesLabel').textContent = cycles === 1 ? 'cycle' : 'cycles'; $('totalOut').textContent = minutes * cycles < 60 ? `${minutes * cycles} min` : `${Math.floor((minutes * cycles) / 60)} h ${(minutes * cycles) % 60} min`;
-  if (!steady) $('progInfo').textContent = `${low()} to ${target} bpm, ${clockText((minutes * 60) / bars.length)} per bar. Effort stays the same for a whole bar, and your heart rate follows. The clock starts after the warm-up, once you reach the first bar; a cooldown at ${cool()} bpm follows.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
+  $('progSet').hidden = $('total').hidden = steady; $('go').textContent = steady ? 'Start' : 'Start warm-up';
+  const all = minutes * cycles + 7; // a usual warm-up and cooldown take about that long
+  $('minutesOut').textContent = minutes; $('cyclesOut').textContent = cycles; $('cyclesLabel').textContent = cycles === 1 ? 'cycle' : 'cycles'; $('totalOut').textContent = all < 60 ? `~${all} min` : `~${Math.floor(all / 60)} h ${all % 60} min`;
+  if (!steady) $('progInfo').textContent = `${clockText((minutes * 60) / bars.length)} per bar.${program === 'P12' ? ' Hearts lag behind changes this fast, so expect to fall a little short at both ends. A longer cycle helps.' : ''}`;
   for (const b of $('progList').children) b.setAttribute('aria-pressed', b.dataset.id === program);
-  draw();
+  if (screen === 'live') paintLive();
 }
 for (const id of ['P1', ...Object.keys(PROGRAMS)]) {
   const b = document.createElement('button'); b.className = 'prog'; b.dataset.id = id; b.innerHTML = `${barsSvg(id)}${id}<small>${NAMES[id]}</small>`;
-  b.onclick = () => { program = id; store.set('program', id); $('progList').hidden = true; $('progBtn').setAttribute('aria-expanded', false); planChanged(); };
+  b.onclick = () => { program = id; store.set('program', id); $('progList').hidden = true; $('progBtn').setAttribute('aria-expanded', false); showProgram(); };
   $('progList').append(b);
 }
 $('progBtn').onclick = () => { const open = $('progList').hidden; $('progList').hidden = !open; $('progBtn').setAttribute('aria-expanded', open); };
-function setMinutes(v) { minutes = Math.max(8, Math.min(60, v)); store.set('minutes', minutes); planChanged(); }
-function setCycles(v) { cycles = Math.max(1, Math.min(15, v)); store.set('cycles', cycles); planChanged(); }
+function setMinutes(v) { minutes = Math.max(8, Math.min(60, v)); store.set('minutes', minutes); showProgram(); }
+function setCycles(v) { cycles = Math.max(1, Math.min(15, v)); store.set('cycles', cycles); showProgram(); }
 $('minutesDown').onclick = () => setMinutes(minutes - 2);
 $('minutesUp').onclick = () => setMinutes(minutes + 2);
 $('cyclesDown').onclick = () => setCycles(cycles - 1);
 $('cyclesUp').onclick = () => setCycles(cycles + 1);
 // Holding any of the − / + buttons repeats it; the release then does not count as one more tap.
-for (const b of document.querySelectorAll('.target button')) {
+for (const b of document.querySelectorAll('.target button, .step button')) {
   let wait, repeat, held = false;
   const end = () => { clearTimeout(wait); clearInterval(repeat); };
   b.addEventListener('pointerdown', () => { held = false; end(); wait = setTimeout(() => { held = true; repeat = setInterval(() => b.onclick(), 120); }, 450); });
@@ -251,8 +246,8 @@ for (let n = 1; n <= 5; n++) {
   $('zones').append(b);
 }
 function setMin(v) { easy = Math.max(70, Math.min(target - 5, v)); store.set('easy', easy); showProgram(); }
-$('minDown').onclick = () => { anchor = null; setMin(low() - 1); };
-$('minUp').onclick = () => { anchor = null; setMin(low() + 1); };
+$('minDown').onclick = $('lvMinDown').onclick = () => { anchor = null; setMin(low() - 1); };
+$('minUp').onclick = $('lvMinUp').onclick = () => { anchor = null; setMin(low() + 1); };
 
 // First run, and later from Settings: safety limit, maximum and zones.
 const zoneInputs = [...document.querySelectorAll('.z')];
@@ -277,14 +272,13 @@ $('inSave').onclick = () => {
 };
 $('editHr').onclick = () => { if (!ctl) openIntro(); };
 
-// A different plan means a new ride; the stopped one is already saved.
-function planChanged() {
-  if (paused) { paused = null; history = []; elapsed = 0; $('go').textContent = 'Start'; $('fresh').hidden = true; $('state').textContent = 'Ready when you are.'; }
-  progTime = 0; showProgram();
-}
-
 // ---------- connecting ----------
-function show(id) { for (const s of ['intro', 'setup', 'test', 'ride']) $(s).hidden = s !== id; $('settings').hidden = id !== 'ride'; showTodo(); }
+function show(id) {
+  screen = id; for (const s of ['intro', 'setup', 'test', 'ride', 'live', 'done']) $(s).hidden = s !== id;
+  $('settings').hidden = id !== 'ride'; $('diag').hidden = id === 'live'; document.body.classList.toggle('riding', id === 'live');
+  if (id === 'done') $('done').insertBefore($('todo'), $('doneFoot')); else $('setup').parentNode.insertBefore($('todo'), $('undoBar'));
+  showTodo(); scrollTo(0, 0);
+}
 const cancelled = (e) => e.name === 'NotFoundError' && /cancel|chooser/i.test(e.message);
 
 async function connectBike(all) {
@@ -294,7 +288,7 @@ async function connectBike(all) {
   try {
     bike?.close();
     bike = new Bike({ log, onData: onBikeData, onRun: consoleRun, onTarget: (s) => { if (METHODS[method]?.unit === s.kind) consoleChange(syncStatus, s.raw, 'status'); }, onStatus: (s) => {
-      warn('bike', s === 'reconnecting' ? 'Lost the bike. Reconnecting; it keeps its last effort until then.' : '');
+      warn('bike', s === 'reconnecting' ? 'Lost the bike' : '', 'Reconnecting. It keeps its last level.');
       if (s === 'connected') { sent = null; if (!ctl && desired !== null) push(desired); } // send the effort again after a reconnect
     } });
     await bike.connect(all);
@@ -317,7 +311,7 @@ $('connectAll').onclick = () => connectBike(true);
 $('connectWatch').onclick = async () => {
   warn('watch');
   if (watch) { watch.close(); watch = null; hr.watch = null; $('connectWatch').textContent = 'Connect watch directly'; return; }
-  const w = new Watch({ log, onHr: (v) => { hr.watch = { v, t: now() }; }, onStatus: (s) => warn('watch', s === 'reconnecting' ? 'Lost the watch. Reconnecting.' : '') });
+  const w = new Watch({ log, onHr: (v) => { hr.watch = { v, t: now() }; }, onStatus: (s) => warn('watch', s === 'reconnecting' ? 'Lost the watch' : '', 'Reconnecting.') });
   try { await w.connect(); watch = w; $('connectWatch').textContent = 'Disconnect watch'; } catch (e) {
     log(`watch: ${e.name}: ${e.message}`);
     if (!cancelled(e)) warn('watch', 'Could not connect to the watch. It may only talk to one device at a time, and the bike may already have it.');
@@ -358,7 +352,7 @@ $('testYes').onclick = async () => {
   show('ride');
 };
 $('retest').onclick = () => {
-  if (demo) return; if (ctl) stop();
+  if (demo) return;
   queue = []; $('testText').textContent = 'Pedal steadily; the app makes the bike easy, then harder, and asks whether you felt it.';
   $('testGo').textContent = 'Start pedalling and test'; $('testGo').hidden = false; $('testAnswer').hidden = true; show('test');
 };
@@ -369,37 +363,70 @@ async function keepAwake() { try { if (!wake || wake.released) wake = await navi
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ctl) keepAwake(); });
 
 let paused = null; // a stopped ride that can be continued
+let curve = [], barGoals = [], inRange = 0, peak = 0, warmFrom = null, began = false, stillSince = null, shown = null, lit = null, adjusting = false;
+const phase = () => (cooling ? 'cool' : (ctl ?? paused?.ctl)?.warming ? 'warm' : 'ride');
 function start(fromBike = false) {
   if (paused) {
     ctl = paused.ctl; rideStart += now() - paused.at;
     Object.assign(ctl, { max: limits.max, start: limits.start }); ctl.setTarget(goal(), ceiling); ctl.resume(); totals.resume();
   } else {
-    progTime = 0; barKey = null;
-    ctl = new (program === 'P1' ? CruiseController : StepController)({ ...METHODS[method], ...limits, target: goal(), ceiling, lo: low(), hi: target, warmup: true }); coolSince = null;
-    rideStart = now(); elapsed = 0; history = [];
+    cooling = false; extra = progTime = warmTime = coolTime = inRange = peak = 0; barKey = warmFrom = null; curve = []; barGoals = []; began = false;
+    ctl = new (program === 'P1' ? CruiseController : StepController)({ ...METHODS[method], ...limits, target: goal(), ceiling, lo: low(), hi: target, warmup: true });
+    rideStart = now(); elapsed = 0;
     ride = { id: Date.now(), ...(program !== 'P1' && { program }) }; totals = new Totals(); rows = []; bin = [];
   }
-  stuck.reset(); paused = null; sent = null; undoId = null; keepAwake(); showTodo();
+  stuck.reset(); paused = null; sent = null; undoId = null; shown = lit = stillSince = null; keepAwake(); warn('pause');
   if (bike) { bike.riding = true; if (!fromBike) bike.start().catch((e) => log(`start: ${e.message}`)); }
-  anchor = null; $('editHr').disabled = true; $('picker').hidden = true; lastTick = now();
-  $('go').textContent = 'Stop'; $('go').classList.add('quiet'); $('fresh').hidden = true; $('retest').disabled = true;
+  anchor = null; $('progList').hidden = true; $('progBtn').setAttribute('aria-expanded', false); lastTick = now(); show('live'); paintLive();
 }
 async function stop(fromBike = false) {
-  paused = { ctl, at: now() }; ctl = null; addRow(); record(); showTodo(); wake?.release?.(); wake = null; warn('cmd'); warn('stuck'); warn('lost');
-  $('editHr').disabled = false; $('picker').hidden = false; $('planNow').hidden = true;
-  $('retest').disabled = false; $('go').textContent = 'Continue'; $('go').classList.remove('quiet'); $('fresh').hidden = false;
-  $('state').textContent = fromBike ? 'Stopped from the bike.' : 'Stopped. Bike set to easy.';
+  paused = { ctl, at: now() }; ctl = null; lit = null; addRow(); record(); wake?.release?.(); wake = null;
+  for (const k of ['cmd', 'stuck', 'lost', 'limit', 'nohr']) warn(k);
+  $('say').textContent = 'Paused'; paintLive();
   if (bike) bike.riding = false;
   await push(limits.min);
   if (!bike || fromBike) return;
   for (let i = 0; sending && i < 60; i++) await sleep(50);
   if (!ctl) await bike.pause().catch((e) => log(`stop: ${e.message}`));
 }
-$('go').onclick = () => (ctl ? stop() : start());
-$('fresh').onclick = () => { paused = null; start(); };
+function finish() {
+  if (ctl) stop();
+  paused = null; warn('pause'); showDone(); show('done'); drawDone();
+}
+$('go').onclick = () => start();
+$('lvStop').onclick = () => { if (ctl) stop(); };
+$('lvContinue').onclick = () => { if (paused) start(); };
+$('lvEnd').onclick = $('lvFinish').onclick = finish;
+$('lvBegin').onclick = () => { if (ctl?.warming) { log('warm-up ended by hand'); ctl.begin(); paintLive(); } };
+$('lvCool').onclick = () => { if (!paused) return; if (paused.ctl.warming) paused.ctl.begin(); cooling = true; coolTime = 0; barKey = null; start(); };
+// From the cooldown back into the program, or into another cycle once it is done.
+$('lvMore').onclick = () => {
+  if (!ctl || !cooling) return;
+  if (program !== 'P1' && progTime >= planSeconds()) { extra++; log(`added a cycle, now ${laps()}`); }
+  cooling = false; barKey = null; if (program === 'P1') ctl.setTarget(goal(), ceiling); paintLive();
+};
 function consoleRun(kind) {
-  if ($('ride').hidden || (kind === 'start') === !!ctl) return;
+  if (!['ride', 'live', 'done'].includes(screen) || (kind === 'start') === !!ctl) return;
   if (kind === 'start') start(true); else stop(true);
+}
+// The rider changes the level on the screen. It counts like a change on the bike's console.
+const blocked = () => !ctl || ['too-high', 'stuck', 'not-pedalling'].includes(ctl.state);
+function press(d) {
+  if (blocked()) return;
+  const { step } = METHODS[method], v = Math.min(limits.max, Math.max(limits.min, Math.round((ctl.out + d * step) / step) * step));
+  if (v === ctl.out) return;
+  log(`${v} ${METHODS[method].unit} set on the screen`); ctl.adopt(v); push(v); noteLevel(v); paintLive();
+}
+$('lvHarder').onclick = () => press(1);
+$('lvEasier').onclick = () => press(-1);
+// Lights the level up for a few seconds. Several steps in one direction count as one change.
+function noteLevel(v) {
+  if (shown !== null && v !== shown && METHODS[method].unit === 'level') {
+    const dir = v > shown ? 'up' : 'down', same = lit && lit.dir === dir && performance.now() < lit.until;
+    lit = { dir, was: same ? lit.was : shown, until: performance.now() + 4000 };
+    $('say').textContent = `Level ${v}, was ${lit.was}`;
+  }
+  shown = v;
 }
 
 async function push(v) {
@@ -426,80 +453,116 @@ async function push(v) {
 function tick() {
   if (demo) demoStep();
   const r = reading(), t = now();
-  $('hr').textContent = r ? r.v : '--'; $('hrSource').textContent = r ? `${r.from}, ${zoneText(r.v, zones)}` : '';
   if (ctl) {
     // Some consoles go silent when you stop, so silence counts as not pedalling.
     const cadence = !cadenceWorks ? undefined : t - lastBike > 5 ? 0 : bikeInfo.cadence;
-    if (program !== 'P1') {
-      if (!ctl.warming && ctl.state !== 'not-pedalling' && ctl.state !== 'stuck') progTime += Math.max(0, t - lastTick); // the program waits while you do
-      const p = plan(progTime);
-      const key = p.done ? 'done' : `${p.cycle}/${p.bar}`;
-      if (p.done) coolSince ??= progTime;
+    const dt = Math.max(0, t - lastTick), moving = ctl.state !== 'not-pedalling' && ctl.state !== 'stuck', steady = program === 'P1'; lastTick = t;
+    if (cooling) coolTime += dt; else if (moving) { if (ctl.warming) warmTime += dt; else progTime += dt; } // the program waits while you do
+    if (!steady && !cooling && progTime >= planSeconds()) { cooling = true; coolTime = 0; progTime = planSeconds(); }
+    if (steady) { if (ctl.target !== goal()) ctl.setTarget(goal(), ceiling); } else {
+      const p = plan(), key = p.done ? 'done' : `${p.cycle}/${p.bar}`;
       ctl.range(p.done ? p.bpm - 10 : low(), p.done ? p.bpm + 5 : target); ctl.ended = p.done;
       if (key !== barKey || p.bpm !== ctl.target) { barKey = key; ctl.moveTo(p.bpm); }
-      $('planNow').hidden = false;
-      $('planNow').textContent = ctl.warming ? `Warm-up to ${p.bpm} bpm, then the program starts.` : p.done ? `Program done. Cooldown at about ${p.bpm} bpm, ${clockText(progTime - coolSince)} so far. Stop when you like.` : `This bar: about ${p.bpm} bpm, ${zoneText(p.bpm, zones)}. Bar ${p.bar} of ${p.of}${cycles > 1 ? `, cycle ${p.cycle} of ${cycles}` : ''}, next in ${clockText(Math.ceil(p.left))}.`;
+      if (!p.done) barGoals[(p.cycle - 1) * p.of + p.bar - 1] = p.bpm;
     }
-    lastTick = t;
-    const o = ctl.update({ t, hr: r?.v, hrT: r?.t, cadence, stuck: stuck.stuck });
-    warn('stuck', stuck.stuck ? 'The bike looks stuck: its cadence has not changed for 30 seconds, so the brake may not be moving. Press Stop, wait 5 seconds, then Continue.' : '');
-    elapsed = t - rideStart; push(o.output); totals.add('level', o.output, t);
+    const o = ctl.update({ t, hr: r?.v, hrT: r?.t, cadence, stuck: stuck.stuck }), still = o.state === 'not-pedalling';
+    if (!still) began = true;
+    stillSince = still ? stillSince ?? t : null;
+    warn('stuck', stuck.stuck ? 'Bike looks stuck' : '', 'Press Pause, wait 5 seconds, then Continue.');
+    warn('limit', o.state === 'too-high' ? `Over your safety limit of ${ceiling}` : '', 'Bike is at its easiest. Pedal slowly.');
+    warn('nohr', o.state === 'no-hr' ? 'No heart rate' : '', 'Staying easy. Is the watch broadcasting?');
+    elapsed = t - rideStart; push(o.output); noteLevel(o.output); totals.add('level', o.output, t);
+    if (r) peak = Math.max(peak, r.v);
+    if (!cooling && !ctl.warming && moving) {
+      const g = goal(); curve.push([progTime, r?.v ?? null, g, o.output]); if (curve.length > 14400) curve.shift();
+      if (r && (steady ? Math.abs(r.v - g) <= 3 : r.v >= low() - 3 && r.v <= target + 3)) inRange += dt;
+    }
+    if (ctl.warming && r) warmFrom ??= r.v;
     const live = lastBike !== null && t - lastBike < 5;
     bin.push({ hr: r?.v ?? null, power: live ? bikeInfo.power ?? null : null, cadence: live ? bikeInfo.cadence ?? null : null, effort: o.output });
     if (elapsed - (rows.at(-1)?.[0] ?? 0) >= EVERY - 0.5) addRow(); // half a second of timer slack
     if (t - lastSave > 15) { lastSave = t; record(); } // survives a closed tab
-    if (t > noticeUntil || o.state === 'too-high') $('state').textContent = SAY[o.state];
-    history.push({ t: elapsed, hr: r?.v ?? null, u: o.output, g: ctl.target });
-    if (history.length > 7200) history.shift();
-    $('effort').textContent = `${o.output} ${METHODS[method].unit}`;
-    draw();
   }
-  const fresh = lastBike !== null && t - lastBike < 5;
-  $('power').textContent = fresh && bikeInfo.power !== undefined ? `${bikeInfo.power} W` : '--';
-  $('cadence').textContent = fresh && bikeInfo.cadence !== undefined ? Math.round(bikeInfo.cadence) : '--';
-  $('time').textContent = clockText(elapsed);
+  if (screen === 'live') paintLive(r);
+  if (screen === 'ride') {
+    const on = demo || bike?.device?.gatt.connected;
+    $('bikeState').textContent = demo ? 'Demo rider, 10 times as fast' : on ? 'Bike connected' : 'Bike not connected'; $('bikeState').className = on ? 'ok' : '';
+    $('hrState').textContent = r ? `Heart rate ${r.v} ${r.from}` : 'No heart rate yet'; $('hrState').className = r ? 'ok' : '';
+  }
 }
 let timer = setInterval(tick, 1000), lastSave = 0, lastTick = 0;
 
-// Two strips on one time axis: heart rate with its target line, effort below.
-function draw() {
-  const c = $('chart'), w = c.clientWidth, h = c.clientHeight, k = devicePixelRatio || 1;
-  if (!w) return;
-  c.width = w * k; c.height = h * k;
-  const g = c.getContext('2d'); g.scale(k, k); g.font = '12px system-ui'; g.textBaseline = 'middle';
-  const left = 34, split = 128, ahead = program === 'P1' ? 0 : Math.max(0, planSeconds() - progTime), span = Math.max(300, elapsed + ahead), X = (t) => left + (t / span) * (w - left);
-  const seen = history.map((p) => p.hr).filter(Boolean);
-  // Goal line: what was asked so far, then what is still to come.
-  const goals = history.map((p) => [p.t, p.g]);
-  if (program === 'P1') goals.push([elapsed, target], [span, target]);
-  else { for (let t = progTime; t < planSeconds(); t += 5) goals.push([elapsed + t - progTime, plan(t).bpm]); }
-  const lo = Math.min(target - 25, low() - 5, ...(program === 'P1' ? [] : [cool() - 5]), ...seen) - 3, hi = Math.max(target + 12, ...seen) + 3, Y = (v) => split - 10 - ((v - lo) / (hi - lo)) * (split - 18);
-  g.strokeStyle = '#ffc857'; g.setLineDash([5, 5]); g.beginPath();
-  goals.forEach(([t, b], i) => { if (i) g.lineTo(X(t), Y(goals[i - 1][1])); g[i ? 'lineTo' : 'moveTo'](X(t), Y(b)); });
-  g.stroke(); g.setLineDash([]);
-  g.fillStyle = '#ffc857'; g.fillText(target, 0, Y(target)); if (program !== 'P1') g.fillText(low(), 0, Y(low()));
-  g.strokeStyle = '#eef5f1'; g.lineWidth = 2; g.beginPath(); let pen = false;
-  for (const p of history) { if (p.hr === null) { pen = false; continue; } g[pen ? 'lineTo' : 'moveTo'](X(p.t), Y(p.hr)); pen = true; }
-  g.stroke();
-  const base = h - 4, top = split + 16, U = (u) => base - (u / (limits.max || 1)) * (base - top);
-  g.fillStyle = '#a3bab4'; g.fillText('effort', left, split + 6);
-  if (history.length) {
-    g.fillStyle = '#4c7a72'; g.beginPath(); g.moveTo(X(history[0].t), base); let last = history[0].u;
-    for (const p of history) { g.lineTo(X(p.t), U(last)); g.lineTo(X(p.t), U(p.u)); last = p.u; }
-    g.lineTo(X(history.at(-1).t), base); g.fill();
-  }
+// Everything the ride screen shows.
+function paintLive(r = reading()) {
+  const c = ctl ?? paused?.ctl; if (!c) return;
+  const t = now(), steady = program === 'P1', ph = phase(), p = steady ? null : plan(), aim = goal(), m = METHODS[method], state = ctl?.state;
+  const still = stillSince !== null && ctl;
+  warn('pause', paused || still ? (began ? `Paused for ${clockText(t - (paused?.at ?? stillSince))}` : 'Start pedalling') : '', paused ? 'Press Continue, or start on the bike.' : began ? 'Pedal to carry on where you were.' : steady ? 'The ride begins when you do.' : 'The warm-up begins when you do.');
+  if (lit && performance.now() > lit.until) lit = null;
+  const lost = !!alerts.lost, unit = m.unit === 'level' ? 'Level' : m.unit === 'W' ? 'Watts' : 'Hill, %', at = Math.min(progTime, planSeconds() - 0.01);
+  const change = steady ? null : nextChange(program, at, minutes * 60, low(), target, laps(), cool()), gap = r ? Math.abs(aim - r.v) : null;
+  const toGo = gap === null ? 'no heart rate' : (ph === 'warm' ? r.v < aim : r.v > aim) ? `${gap} bpm to go` : ph === 'warm' ? 'goal reached' : 'cooled down';
+  const fresh = lastBike !== null && t - lastBike < 5, complete = !steady && progTime >= planSeconds(), bars = PROGRAMS[program], from = warmFrom ?? 80;
+  if (paused || ph !== 'ride') adjusting = false;
+  paint({
+    phase: ph, paused: !!paused, steady, adjusting, name: `${program} ${NAMES[program]}`,
+    info: ph === 'warm' ? ['', `${minutes * laps()}`, ' min program'] : ph === 'cool' ? ['highest ', peak || '--', ' bpm'] : steady ? [] : [laps() > 1 ? `Cycle ${p.cycle} / ${laps()}, ` : `Bar ${p.bar} / ${p.of}, `, clockText(Math.ceil(planSeconds() - progTime)), ' left'],
+    hr: r?.v ?? null, over: state === 'too-high' || (r?.v ?? 0) >= ceiling, goal: aim, zone: r ? zoneOf(r.v, zones) : 0, goalZone: zoneOf(aim, zones),
+    clock: ph === 'warm' ? [clockText(warmTime), 'warm-up'] : ph === 'cool' ? [clockText(coolTime), 'cooldown'] : steady ? [clockText(progTime), 'time']
+      : [clockText(Math.ceil(change.left)), change.left > p.left + 1 ? `left at ${aim}` : 'left in bar'], // bars of the same height count as one
+    aside: ph !== 'ride' ? ['', '', toGo] : steady ? ['on target', '', clockText(inRange)] : [change.last ? 'Cooldown' : 'Next', change.bpm > aim ? 'up' : change.bpm < aim ? 'down' : '', change.bpm],
+    strip: steady ? null : bars.map((b) => 0.28 + 0.72 * share(program, b)), done: steady ? 0 : cooling ? (complete ? bars.length : Math.floor((at / (minutes * 60 / bars.length)) % bars.length)) : p.bar - 1,
+    progress: r ? (r.v - from) / Math.max(1, aim - from) : 0,
+    level: ctl ? ctl.out : limits.min, levelName: unit, canPress: !blocked(), tone: lost ? 'off' : lit?.dir ?? '',
+    note: lost ? `bike at ${syncData.actual}` : lit ? `was ${lit.was}` : state === 'at-max' || state === 'at-max-step' ? 'hardest' : '',
+    stats: [fresh ? bikeInfo.power ?? '--' : '--', fresh && bikeInfo.cadence !== undefined ? Math.round(bikeInfo.cadence) : '--', (totals.metres / 1000).toLocaleString([], { minimumFractionDigits: 1, maximumFractionDigits: 1 })],
+    lo: low(), hi: target, more: steady ? `Back to ${target} bpm` : complete ? `One more cycle, ${minutes} min` : 'Back to the program', course: course(ph === 'ride'),
+  });
 }
-addEventListener('resize', draw);
+$('lvAdjust').onclick = () => { adjusting = !adjusting; paintLive(); };
+// The chart: goal line, heart rate and level. Bars already ridden keep the goal they had.
+function course(running) {
+  const at = progTime, unit = METHODS[method].unit === 'level' ? 'level' : METHODS[method].unit === 'W' ? 'watts' : 'hill';
+  if (program !== 'P1') {
+    const n = PROGRAMS[program].length, len = (minutes * 60) / n, cur = Math.floor(at / len);
+    const goals = Array.from({ length: n * laps() }, (_, k) => ({ from: k * len, to: (k + 1) * len, bpm: (k < cur && barGoals[k]) || planAt(program, (k + 0.5) * len, minutes * 60, low(), target, laps()).bpm }));
+    return { goals, total: planSeconds(), curve, lo: low(), hi: target, band: [low(), target], marks: [target, low()], running, unit };
+  }
+  const goals = [], total = running || !at ? Math.max(600, Math.ceil((at + 60) / 300) * 300) : at;
+  for (const [t, , g] of curve) { const b = goals.at(-1); if (b?.bpm === g) b.to = t; else { if (b) b.to = t; goals.push({ from: b ? t : 0, to: t, bpm: g }); } }
+  if (total > at) goals.push({ from: at, to: total, bpm: target });
+  return { goals, total, curve, lo: target - 10, hi: target + 10, band: [target - 3, target + 3], marks: [target], running, unit };
+}
+const redraw = () => { if (screen === 'live') paintLive(); else if (screen === 'done') drawDone(); };
+addEventListener('resize', redraw);
+
+// ---------- after the ride ----------
+let doneCourse = null;
+const drawDone = () => { if (doneCourse) drawCourse($('doneCourse'), doneCourse); };
+function showDone() {
+  const steady = program === 'P1', saved = !demo && elapsed >= 60; doneCourse = course(false);
+  $('doneWhat').textContent = `${program} ${NAMES[program]}, ${steady ? `${target} bpm` : `${low()} to ${target} bpm`}${demo ? '. A demo, so not saved.' : saved ? '' : '. Under a minute, so not saved.'}`;
+  $('doneTime').textContent = clockText(elapsed); $('donePeak').textContent = peak || '--';
+  $('doneIn').textContent = `${Math.round(inRange / 60)} of ${Math.round(progTime / 60)}`; $('doneInLabel').textContent = steady ? 'min on target' : 'min in range';
+  $('feelBox').hidden = $('doneExport').hidden = !saved; $('doneMsg').textContent = ''; showFeel();
+}
+const showFeel = () => { for (const b of $('feel').children) b.setAttribute('aria-pressed', b.dataset.v === ride?.feel); };
+for (const b of $('feel').children) b.onclick = () => {
+  ride.feel = ride.feel === b.dataset.v ? undefined : b.dataset.v;
+  rides = rides.map((x) => (x.id === ride.id ? { ...x, feel: ride.feel } : x)); store.set('rides', rides); showFeel();
+};
+$('doneExport').onclick = async () => { $('doneMsg').textContent = await past.save(); };
+$('doneNew').onclick = () => { show('ride'); showProgram(); };
 
 // ---------- demo ----------
 $('demo').onclick = () => {
-  demo = new Rider({ rest: 72, gain: 0.5 }); method = 'power'; warn('connect'); loadLimits(); show('ride');
-  $('connectWatch').hidden = true; $('retest').hidden = true; $('state').textContent = 'Demo with a simulated rider, at 10 times normal speed.';
+  demo = new Rider({ rest: 62, gain: 0.7, drift: 0.05 }); method = 'res16'; warn('connect'); loadLimits(); show('ride');
+  $('connectWatch').hidden = true; $('retest').hidden = true;
   clearInterval(timer); timer = setInterval(tick, 100);
 };
 function demoStep() {
-  vt += 1; const watts = sent ?? 25;
-  onBikeData({ hr: demo.step(watts), power: watts, cadence: 70 });
+  vt += 1; const watts = METHODS.res16.idle + METHODS.res16.watts * (sent ?? 1);
+  onBikeData({ hr: demo.step(ctl ? watts : 40), power: watts, cadence: 80 + Math.round(3 * Math.sin(vt / 7)), speed: 27 + watts / 50 });
 }
 if (validZones(zones)) { showProgram(); showTodo(); } else { zones = defaultZones(200); showProgram(); openIntro(); } // the numbers in between are never used before setup is saved
 if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
