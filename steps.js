@@ -23,7 +23,14 @@ const S = {
 };
 
 export class StepController extends CruiseController {
-  constructor(o) { super(o); this.lo = o.lo; this.hi = o.hi; this.prior = S.base + S.gain * (o.idle ?? 0); this.forget(); this.age = 0; this.warming = !!o.warmup; this.warm = 0; }
+  constructor(o) {
+    super(o);
+    this.lo = o.lo; this.hi = o.hi;
+    const r = o.rider ?? {};
+    this.gain = r.gain ?? S.gain; this.tau = r.tau ?? S.tau; this.delay = r.delay ?? S.delay;
+    this.prior = (r.base ?? S.base) + this.gain * (o.idle ?? 0);
+    this.forget(); this.age = 0; this.warming = !!o.warmup; this.warm = 0;
+  }
 
   // Start over with learning the rider.
   forget() { this.offset = this.prior; this.pick = this.first = true; this.held = false; }
@@ -40,11 +47,11 @@ export class StepController extends CruiseController {
   // End the warm-up: at the first bar, after too long, or because the rider says so.
   begin() { this.warming = this.first = false; this.pick = !this.held; }
 
-  settled(w) { return this.offset + S.gain * w; }
+  settled(w) { return this.offset + this.gain * w; }
 
   // The step whose settled heart rate is closest to the bar without going over max.
   choose(lo, hi) {
-    const size = this.step * this.watts, exact = (this.target - this.offset) / S.gain;
+    const size = this.step * this.watts, exact = (this.target - this.offset) / this.gain;
     // Same height again: stay unless another step is clearly better.
     if (this.goal !== undefined && this.target === this.chosenFor && Math.abs(exact - this.goal) < 0.65 * size && this.settled(this.goal) <= this.hi + S.margin) return this.goal;
     let w = Math.round(exact / size) * size;
@@ -65,8 +72,8 @@ export class StepController extends CruiseController {
     }
     // Expected heart rate, corrected by what is measured; the lasting difference is the rider's offset.
     this.age += dt; this.past.push(this.out * this.watts);
-    const w = this.past.length > S.delay ? this.past.shift() : this.past[0], miss = this.filtered - this.model;
-    this.model += ((this.settled(w) - this.model) / S.tau + S.trackHr * miss) * dt;
+    const w = this.past.length > this.delay ? this.past.shift() : this.past[0], miss = this.filtered - this.model;
+    this.model += ((this.settled(w) - this.model) / this.tau + S.trackHr * miss) * dt;
     this.offset += S.trackBase * miss * dt;
 
     let state = 'holding';
@@ -76,7 +83,7 @@ export class StepController extends CruiseController {
       else {
         this.pick = false;
         if (!this.held && t - this.changed >= S.warmStep && this.settled(this.goal) < this.target && this.goal < hi) {
-          const need = Math.ceil((this.target - this.offset) / S.gain / size) * size;
+          const need = Math.ceil((this.target - this.offset) / this.gain / size) * size;
           this.goal = Math.min(hi, this.goal + clamp(need - this.goal, size, 20)); this.changed = t;
         }
       }
@@ -84,9 +91,9 @@ export class StepController extends CruiseController {
     if (this.ended && !this.held && t - this.changed > S.recheck) this.pick = true;
     if (this.pick) { this.pick = false; this.goal = this.choose(lo, hi); this.changed = t; }
     else if (!this.warming && t - this.changed >= S.wait) {
-      const soon = this.model + (this.settled(this.goal) - this.model) * (1 - Math.exp(-S.ahead / S.tau));
+      const soon = this.model + (this.settled(this.goal) - this.model) * (1 - Math.exp(-S.ahead / this.tau));
       if (soon > this.hi + S.margin && this.goal > lo) { this.goal = Math.max(lo, this.goal - size); this.changed = t; this.eased = t; }
-      else if (!this.held && this.age > S.warmup && soon < this.lo - S.gain * size / 2 - 2 && this.settled(this.goal + size) < this.hi - S.margin && this.goal < hi) { this.goal = Math.min(hi, this.goal + size); this.changed = t; this.raised = t; }
+      else if (!this.held && this.age > S.warmup && soon < this.lo - this.gain * size / 2 - 2 && this.settled(this.goal + size) < this.hi - S.margin && this.goal < hi) { this.goal = Math.min(hi, this.goal + size); this.changed = t; this.raised = t; }
     }
     this.goal = clamp(this.goal, lo, hi);
     this.u = clamp(this.u + clamp(this.goal - this.u, -S.down * dt, S.up * dt), lo, hi);

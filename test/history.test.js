@@ -38,6 +38,14 @@ test('how a ride felt survives export and import; unknown words do not', () => {
   assert.equal(fromCsv(toCsv([{ ...r, feel: 'hard' }], new Map()))[0].ride.feel, 'hard');
   for (const feel of ['x', 'toString', undefined]) assert.equal('feel' in fromCsv(toCsv([{ ...r, feel }], new Map()))[0].ride, false);
 });
+test('wattage ride survives CSV round trip without affecting HR trend', () => {
+  const wr = Array.from({ length: 120 }, (_, i) => [(i + 1) * 5, 130, null, 115, 80, 5, (i + 1) * 35, 115]);
+  const r = { id: 1.5e12, seconds: 600, metres: 4200, power: 115, level: 5, trend: null, entered: true, program: 'P12', mode: 'watts' };
+  const back = fromCsv(toCsv([r], new Map([[r.id, { unit: 'level', rows: wr }]])))[0];
+  assert.equal(back.ride.mode, 'watts');
+  assert.equal(back.ride.trend, null);
+  assert.deepEqual(back.curve.rows, wr);
+});
 test('curve over the program: averaged, gaps kept, scale holds every reading', () => {
   const c = Array.from({ length: 30 }, (_, t) => [t, t % 2 ? 131 : 129]);
   assert.deepEqual(smooth(c, 10), [[9, 130], [19, 130], [29, 130]]); assert.deepEqual(smooth([[0, 130], [1, null], [2, null], [3, 140]], 10), [[0, 130], [1, null], [3, 140]]); assert.deepEqual(smooth([], 10), []);

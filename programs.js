@@ -15,20 +15,21 @@ export const NAMES = {
 
 // How far a bar is between the lowest (0) and the highest (1) bar of its program.
 export const share = (id, bar) => { const b = PROGRAMS[id], lo = Math.min(...b); return (bar - lo) / (Math.max(...b) - lo); };
-export const barBpm = (id, bar, easy, hard) => Math.round(easy + share(id, bar) * (hard - easy));
+export const barGoal = (id, bar, easy, hard, step = 1) => Math.round((easy + share(id, bar) * (hard - easy)) / step) * step;
+export const barBpm = (id, bar, easy, hard) => barGoal(id, bar, easy, hard, 1);
 
 // Where a program stands after `t` seconds, when one pass through its bars takes `seconds` and is
-// ridden `cycles` times. After the last bar it stays at the easiest heart rate.
-export function planAt(id, t, seconds, easy, hard, cycles = 1) {
+// ridden `cycles` times. After the last bar it stays at the easiest goal.
+export function planAt(id, t, seconds, easy, hard, cycles = 1, step = 1) {
   const bars = PROGRAMS[id], len = seconds / bars.length, i = Math.floor(t / len);
   if (i >= bars.length * cycles) return { done: true, bpm: easy };
-  return { done: false, bpm: barBpm(id, bars[i % bars.length], easy, hard), bar: (i % bars.length) + 1, of: bars.length, cycle: Math.floor(i / bars.length) + 1, left: (i + 1) * len - t };
+  return { done: false, bpm: barGoal(id, bars[i % bars.length], easy, hard, step), bar: (i % bars.length) + 1, of: bars.length, cycle: Math.floor(i / bars.length) + 1, left: (i + 1) * len - t };
 }
 
 // The next time the goal really changes: bars of the same height count as one. After the last bar
 // comes the cooldown at `cool`.
-export function nextChange(id, t, seconds, easy, hard, cycles, cool) {
-  const bars = PROGRAMS[id], len = seconds / bars.length, n = bars.length * cycles, at = (k) => barBpm(id, bars[k % bars.length], easy, hard);
+export function nextChange(id, t, seconds, easy, hard, cycles, cool, step = 1) {
+  const bars = PROGRAMS[id], len = seconds / bars.length, n = bars.length * cycles, at = (k) => barGoal(id, bars[k % bars.length], easy, hard, step);
   const now = Math.min(n - 1, Math.floor(t / len)); let k = now + 1;
   while (k < n && at(k) === at(now)) k++;
   return { bpm: k < n ? at(k) : cool, left: k * len - t, last: k >= n };

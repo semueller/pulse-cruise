@@ -2,13 +2,13 @@
 import { trends, toCsv, fromCsv, FEEL } from './history.js';
 import { getCurve, putCurve, allCurves } from './storage.js';
 import { drawTrend, drawRide } from './charts.js';
-import { describe } from './totals.js';
+import { describe, clockText } from './totals.js';
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
 // `getRides` and `setRides` access the list owned by app.js; `store` is its localStorage helper.
-export function pastRides({ getRides, setRides, store }) {
+export function pastRides({ getRides, setRides, store, onImport }) {
   let chosen = null, all = false;
 
   function trend() {
@@ -25,7 +25,11 @@ export function pastRides({ getRides, setRides, store }) {
 
   function row(r) {
     const d = describe(r), box = make('details', '', 'past'), sum = make('summary');
-    sum.append(make('span', new Date(r.id).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })), make('span', d.km ? `${d.km} km` : '', 'right'));
+    const left = make('span');
+    left.append(document.createTextNode(new Date(r.id).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })));
+    const meta = [r.program ?? 'P1', r.mode === 'watts' ? 'Watts' : '', clockText(r.seconds), r.feel === 'easy' ? 'too easy' : r.feel === 'right' ? 'felt right' : r.feel === 'hard' ? 'too hard' : ''].filter(Boolean).join(' · ');
+    left.append(make('span', meta, 'pastMeta'));
+    sum.append(left, make('span', d.km ? `${d.km} km` : '', 'right'));
     box.append(sum);
     box.ontoggle = async () => {
       if (!box.open || box.children.length > 1) return;
@@ -81,6 +85,7 @@ export function pastRides({ getRides, setRides, store }) {
         byId.set(ride.id, known ? { ...known, trend: ride.trend } : ride); added++;
       }
       setRides([...byId.values()].sort((a, b) => b.id - a.id)); show();
+      if (added) onImport?.();
       $('pastMsg').textContent = added ? `Added ${added} ${added === 1 ? 'ride' : 'rides'}.` : 'Nothing new in this file.';
     } catch (e) { $('pastMsg').textContent = `Import failed: ${e.message}`; }
   };

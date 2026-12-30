@@ -68,8 +68,11 @@
 
   <section id="ride" hidden>
     <h1>Today's ride</h1>
-    <p class="ready"><span id="bikeState"></span><span id="hrState"></span></p>
-    <h2>Heart rate</h2>
+    <p class="ready"><span id="bikeState"></span><span id="hrState"></span><button id="exitDemo" class="link inline" hidden>Exit demo</button></p>
+    <div class="mode" role="group" aria-label="Train by">
+      <button id="modeHr" aria-pressed="true">Heart rate</button>
+      <button id="modeWatts" aria-pressed="false">Watts</button>
+    </div>
     <div id="zones" class="zones" role="group" aria-label="Heart rate zones"></div>
     <p id="zoneHint" class="hint" role="status"></p>
     <div id="targets" class="targets">
@@ -77,7 +80,7 @@
       <div class="target"><button id="down" aria-label="Lower target">−</button><div><span id="target">125</span><small id="targetLabel"></small></div><button id="up" aria-label="Raise target">+</button></div>
     </div>
     <h2>Program</h2>
-    <button id="progBtn" class="pick" aria-expanded="false" aria-controls="progList"><span class="pickTop"><span id="progName"></span><span class="change">Change</span></span><span id="progBars"></span></button>
+    <button id="progBtn" class="pick" aria-expanded="false" aria-controls="progList"><span class="pickTop"><span id="progName"></span><span id="progChange" class="change">Change</span></span><span id="progBars"></span></button>
     <div id="progList" class="progs" hidden></div>
     <div id="progSet" hidden>
       <div class="targets two">
@@ -108,7 +111,7 @@
     </div>
     <div class="lvRight">
       <div class="course"><canvas id="lvCourse" role="img" aria-label="Your heart rate against the goal, and the level below it"></canvas></div>
-      <dl id="lvStats" class="stats"><div><dd id="lvWatts">--</dd><dt>watts</dt></div><div><dd id="lvRpm">--</dd><dt>rpm</dt></div><div><dd id="lvKm">--</dd><dt>km</dt></div></dl>
+      <dl id="lvStats" class="stats"><div><dd id="lvWatts">--</dd><dt id="lvStat0">watts</dt></div><div><dd id="lvRpm">--</dd><dt>rpm</dt></div><div><dd id="lvKm">--</dd><dt>km</dt></div></dl>
       <div id="lvSteps" class="steps" hidden>
         <div class="step" id="lvMinBox"><button id="lvMinDown" aria-label="Lower minimum">−</button><div><small>min</small> <b id="lvMin"></b></div><button id="lvMinUp" aria-label="Raise minimum">+</button></div>
         <div class="step"><button id="lvMaxDown" aria-label="Lower maximum">−</button><div><small id="lvMaxLabel">max</small> <b id="lvMax"></b></div><button id="lvMaxUp" aria-label="Raise maximum">+</button></div>
@@ -139,6 +142,8 @@
     <label><span>Warm-up effort, <span class="u"></span></span> <input id="start" type="number" inputmode="decimal"></label>
     <label>Cooldown, bpm <input id="cool" type="number" inputmode="numeric" min="80" max="180"></label>
     <button id="editHr" class="link">Heart rate zones</button>
+    <p id="riderText" class="hint"></p>
+    <button id="resetRider" class="link" hidden>Reset learned fit</button>
     <p id="methodText" class="hint"></p>
     <button id="connectWatch" class="link">Connect watch directly</button><br>
     <button id="retest" class="link">Repeat the control test</button>
