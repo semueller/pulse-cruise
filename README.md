@@ -14,7 +14,7 @@ Screenshots from the built-in demo with a simulated rider.
 - On a phone, open the link above, then Chrome menu > Add to Home screen. Hosting your own copy needs HTTPS.
 - Tests: `npm test`
 
-`protocol.js` message formats · `controller.js` steady heart rate · `steps.js` program control · `watts.js` wattage control · `fit.js` rider model fit · `programs.js` training programs · `zones.js` heart rate zones · `ble.js` connections · `app.js` interface · `live.js` ride screen · `totals.js` ride summary · `history.js` trend and CSV · `past.js`, `charts.js`, `storage.js` past rides · `simulator.js` demo and test rider
+`protocol.js` message formats · `controller.js` steady heart rate · `steps.js` program control · `watts.js` wattage control · `fit.js` rider model fit · `programs.js` training programs · `zones.js` heart rate zones · `ble.js` connections · `app.js` interface · `live.js` ride screen · `totals.js` ride summary · `history.js` CSV backup · `trends.js` fitness & volume trends · `past.js`, `charts.js`, `storage.js` past rides · `simulator.js` demo and test rider
 
 Tested on a Christopeit ET 6: effort control, console level changes and start/stop sync both ways. Its Reset button does nothing while Bluetooth is connected.
 

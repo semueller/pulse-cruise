@@ -37,7 +37,7 @@ export function cleanCurve(rows) {
 }
 
 // Delays watts by `delay` s and passes through a first-order low-pass filter with time constant `tau` s.
-function filterWatts(rows, tau, delay) {
+export function filterWatts(rows, tau, delay) {
   const wAt = (t) => {
     if (t <= rows[0][T]) return rows[0][WATTS];
     let lo = 0, hi = rows.length - 1;

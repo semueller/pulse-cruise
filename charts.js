@@ -4,16 +4,79 @@ import { clockText } from './totals.js';
 
 const day = (id) => new Date(id).toLocaleDateString([], { day: 'numeric', month: 'short' });
 function scale(lo, hi, steps = [5, 10, 20, 25, 50, 100]) {
-  const step = steps.find((s) => (hi - lo) / s <= 3) ?? 200, a = Math.floor(lo / step) * step, b = Math.max(a + step, Math.ceil(hi / step) * step);
-  const ticks = []; for (let v = a; v <= b; v += step) ticks.push(v);
+  const step = steps.find((s) => (hi - lo) / s <= 3) ?? steps.at(-1) * 2;
+  const a = Math.floor(lo / step) * step, b = Math.max(a + step, Math.ceil(hi / step) * step);
+  const ticks = []; for (let v = a; v <= b + step * 1e-6; v += step) ticks.push(Math.round(v * 1000) / 1000);
   return { a, b, ticks };
 }
-const grid = (s, Y, x0, w) => s.ticks.map((v) => `<line class="grid" x1="${x0}" x2="${w}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${x0 - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('');
+const grid = (s, Y, x0, w, fmt = (v) => v) => s.ticks.map((v) => `<line class="grid" x1="${x0}" x2="${w}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${x0 - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join('');
 
 // Calls pick(x) while a finger or mouse moves over the chart.
 function touch(el, pick) {
   const svg = el.querySelector('svg');
   svg.onpointerdown = svg.onpointermove = (e) => pick(e.clientX - svg.getBoundingClientRect().left);
+}
+
+export function drawMetricTrend(el, readout, { points, line = null, label = 'Trend', format, steps = [5, 10, 20, 25, 50, 100], decimals = 0, tone = 'neutral', padY = null }) {
+  const w = el.clientWidth, h = 176, x0 = decimals > 1 ? 40 : 36, pad = 12, base = h - 24;
+  if (!w || !points.length) return;
+  const vals = points.map((p) => p.value);
+  if (line) vals.push(line.y0, line.y1);
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const margin = padY ?? Math.max(steps[0] * 0.4, (hi - lo) * 0.12);
+  const s = scale(lo - margin, hi + margin, steps);
+  const t0 = points[0].id, t1 = points.at(-1).id;
+  const X = (t, i) => (t1 === t0
+    ? (points.length === 1 ? (x0 + w) / 2 : x0 + pad + (i / (points.length - 1)) * (w - x0 - 2 * pad))
+    : x0 + pad + ((t - t0) / (t1 - t0)) * (w - x0 - 2 * pad));
+  const Y = (u) => base - ((u - s.a) / (s.b - s.a)) * (base - 10);
+  const fmtTick = (v) => (decimals ? v.toFixed(decimals) : String(Math.round(v)));
+  const trendMarkup = line
+    ? `<line class="trendLine ${tone}" x1="${X(line.x0, 0).toFixed(1)}" y1="${Y(line.y0).toFixed(1)}" x2="${X(line.x1, points.length - 1).toFixed(1)}" y2="${Y(line.y1).toFixed(1)}"/>`
+    : '';
+  el.innerHTML = `<svg width="${w}" height="${h}" role="img" aria-label="${label}">${grid(s, Y, x0, w, fmtTick)}${trendMarkup}
+    <polyline class="line" points="${points.map((p, i) => `${X(p.id, i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(' ')}"/>
+    ${points.map((p, i) => `<circle class="dot" cx="${X(p.id, i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="4.5"/>`).join('')}
+    ${t1 === t0 ? `<text x="${X(t0, 0)}" y="${h - 4}" text-anchor="middle">${day(t0)}</text>` : `<text x="${x0}" y="${h - 4}">${day(t0)}</text><text x="${w}" y="${h - 4}" text-anchor="end">${day(t1)}</text>`}</svg>`;
+  const dots = el.querySelectorAll('circle');
+  const select = (i) => {
+    dots.forEach((d, j) => d.classList.toggle('on', i === j));
+    readout.textContent = format(points[i]);
+  };
+  touch(el, (x) => select(points.reduce((b, p, i) => (Math.abs(X(p.id, i) - x) < Math.abs(X(points[b].id, b) - x) ? i : b), 0)));
+  select(points.length - 1);
+}
+
+export function drawWeeklyBars(el, readout, weeks) {
+  const w = el.clientWidth, h = 148, x0 = 36, base = h - 24;
+  if (!w || !weeks.length) return;
+  const maxMin = Math.max(30, ...weeks.map((wk) => wk.minutes));
+  const s = scale(0, maxMin, [15, 30, 60, 120, 180, 300]);
+  const Y = (u) => base - ((u - s.a) / (s.b - s.a)) * (base - 10);
+  const plotW = w - x0 - 4, slot = plotW / weeks.length, bw = Math.min(34, Math.max(8, slot * 0.65));
+  const cx = (i) => x0 + 4 + (i + 0.5) * slot;
+  const bars = weeks.map((wk, i) => {
+    const bh = wk.minutes > 0 ? Math.max(4, base - Y(wk.minutes)) : 2;
+    const y = base - bh;
+    return `<rect class="bar${wk.minutes ? '' : ' zero'}" x="${(cx(i) - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3"/>`;
+  }).join('');
+  const firstLabel = day(weeks[0].start), lastLabel = day(weeks.at(-1).start);
+  const xLabels = weeks.length === 1
+    ? `<text x="${cx(0).toFixed(1)}" y="${h - 4}" text-anchor="middle">${firstLabel}</text>`
+    : weeks.length <= 4
+      ? weeks.map((wk, i) => `<text x="${cx(i).toFixed(1)}" y="${h - 4}" text-anchor="middle">${day(wk.start)}</text>`).join('')
+      : `<text x="${x0}" y="${h - 4}">${firstLabel}</text><text x="${w}" y="${h - 4}" text-anchor="end">${lastLabel}</text>`;
+  el.innerHTML = `<svg width="${w}" height="${h}" role="img" aria-label="Minutes ridden per week">${grid(s, Y, x0, w, (v) => `${v}m`)}${bars}${xLabels}</svg>`;
+  const rects = el.querySelectorAll('rect.bar');
+  const select = (i) => {
+    rects.forEach((r, j) => r.classList.toggle('on', i === j));
+    const wk = weeks[i];
+    readout.textContent = wk.rides
+      ? `Week of ${day(wk.start)}: ${wk.minutes} min · ${wk.km.toFixed(1)} km · ${wk.rides} ${wk.rides === 1 ? 'ride' : 'rides'}`
+      : `Week of ${day(wk.start)}: no rides`;
+  };
+  touch(el, (x) => select(weeks.reduce((b, _, i) => (Math.abs(cx(i) - x) < Math.abs(cx(b) - x) ? i : b), 0)));
+  select(weeks.length - 1);
 }
 
 export function drawTrend(el, readout, points) {

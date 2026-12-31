@@ -148,17 +148,37 @@
     <button id="connectWatch" class="link">Connect watch directly</button><br>
     <button id="retest" class="link">Repeat the control test</button>
   </details>
+  <details id="trends">
+    <summary>Trends<span id="trendsBadge" class="trendBadge"></span></summary>
+    <p id="trendsNone" class="hint">Your fitness trends will appear here after your first saved ride (or import a CSV in Past rides).</p>
+    <div id="trendsBody" hidden>
+      <div id="trendRange" class="chips rangeChips" role="group" aria-label="Time range" hidden></div>
+      <div id="trendVerdict" class="verdict" hidden>
+        <p id="trendVerdictTitle" class="verdictTitle"></p>
+        <p id="trendVerdictDetail" class="hint"></p>
+      </div>
+      <div id="trendMetric" class="chips" role="group" aria-label="Metric"></div>
+      <div id="trendChartBox">
+        <p id="trendRead" class="read" aria-live="polite"></p>
+        <div id="trendChart" class="chart"></div>
+        <p id="trendNoMetric" class="hint" hidden></p>
+        <p id="trendExplain" class="hint"></p>
+      </div>
+      <div id="trendVolumeBox" hidden>
+        <dl id="trendStats" class="stats trendStats"></dl>
+        <p id="trendWeeksRead" class="read" aria-live="polite"></p>
+        <div id="trendWeeksChart" class="chart"></div>
+        <div id="trendZonesBox" hidden>
+          <p class="trendSub">Time in heart rate zones</p>
+          <div id="trendZoneBar" class="zoneBar" role="img" aria-label="Time spent in each heart rate zone"></div>
+          <div id="trendZoneLegend" class="zoneLegend"></div>
+        </div>
+      </div>
+    </div>
+  </details>
   <details id="past">
     <summary>Past rides</summary>
     <p id="pastNone" class="hint">Your rides will appear here.</p>
-    <div id="trend" hidden>
-      <h2 id="trendTitle"></h2>
-      <div id="trendPick" class="chips" role="group" aria-label="Heart rate"></div>
-      <p id="trendRead" class="read" aria-live="polite"></p>
-      <div id="trendChart" class="chart"></div>
-      <p class="hint">Average power while within 3 beats of your target. More watts at the same heart rate means you are getting fitter. Leaves out the first minute on target and counts at most 20 minutes.</p>
-    </div>
-    <p id="noTrend" class="hint" hidden>The fitness trend starts after a ride with about 6 minutes on target.</p>
     <div id="pastList"></div>
     <button id="pastAll" class="link" hidden></button>
     <div class="row"><button id="export" class="big quiet">Export CSV</button><button id="import" class="big quiet">Import CSV</button></div>

@@ -22,7 +22,7 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(`pulse:${k}`, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 // ---------- diagnostics ----------
-const VERSION = 20, RELEASED = '2026-12-30'; // the number matches the cache name in sw.js
+const VERSION = 21, RELEASED = '2026-12-31'; // the number matches the cache name in sw.js
 // Kept on this device, because Android may reload the page after switching apps.
 const lines = store.get('log', []).slice(-1000);
 const saveLog = () => store.set('log', lines);
@@ -116,12 +116,12 @@ async function refreshRider(force = false) {
     if (fit) {
       riderFit = fit; store.set('rider', fit); store.set('riderReset', false);
       log(`rider fit (${fit.rides} rides): gain ${fit.gain}, tau ${fit.tau}s, delay ${fit.delay}s, base ${fit.base}, rmse ${fit.rmse}`);
-      showRiderFit();
+      showRiderFit(); past.refresh();
     }
   } catch (e) { log(`rider fit: ${e.message}`); }
 }
-$('resetRider').onclick = () => { riderFit = null; store.set('rider', null); store.set('riderReset', true); showRiderFit(); };
-const past = pastRides({ getRides: () => rides, setRides: (r) => { rides = r; store.set('rides', r); }, store, onImport: () => refreshRider(true) });
+$('resetRider').onclick = () => { riderFit = null; store.set('rider', null); store.set('riderReset', true); showRiderFit(); past.refresh(); };
+const past = pastRides({ getRides: () => rides, setRides: (r) => { rides = r; store.set('rides', r); }, getZones: () => zones, getRiderFit: () => riderFit, store, onImport: () => refreshRider(true) });
 // Averages the readings since the last row into one saved row.
 function addRow() {
   if (!bin.length) return;
@@ -145,7 +145,7 @@ function showTodo() {
   const home = screen === 'setup' || screen === 'ride';
   $('todo').hidden = !r || !(home || (screen === 'done' && !demo && r.id === ride?.id));
   $('undoBar').hidden = !undoId || !(home || screen === 'done');
-  $('past').hidden = !home; past.refresh();
+  $('trends').hidden = !home; $('past').hidden = !home; past.refresh();
   if (!r) return;
   const d = describe(r);
   $('todoWhen').textContent = new Date(r.id).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
