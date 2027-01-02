@@ -31,7 +31,8 @@ export function pastRides({ getRides, setRides, getZones, getRiderFit, store, on
   let all = false, metric = 'fitness', rangeDays = null, latestSummary = null, loadSeq = 0;
 
   function rideLabel(a) {
-    const parts = [shortDay(a.id), a.program + (a.mode === 'watts' ? ' W' : '')];
+    const kind = a.mode === 'record' ? 'Recorded' : a.program + (a.mode === 'watts' ? ' W' : '');
+    const parts = [shortDay(a.id), kind];
     if (feelShort[a.feel]) parts.push(feelShort[a.feel]);
     return parts.join(' · ');
   }
@@ -210,7 +211,7 @@ export function pastRides({ getRides, setRides, getZones, getRiderFit, store, on
     const d = describe(r), box = make('details', '', 'past'), sum = make('summary');
     const left = make('span');
     left.append(document.createTextNode(new Date(r.id).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })));
-    const meta = [r.program ?? 'P1', r.mode === 'watts' ? 'Watts' : '', clockText(r.seconds), feelShort[r.feel] ?? ''].filter(Boolean).join(' · ');
+    const meta = [r.mode === 'record' ? 'Recorded' : (r.program ?? 'P1'), r.mode === 'watts' ? 'Watts' : '', clockText(r.seconds), feelShort[r.feel] ?? ''].filter(Boolean).join(' · ');
     left.append(make('span', meta, 'pastMeta'));
     sum.append(left, make('span', d.km ? `${d.km} km` : '', 'right'));
     box.append(sum);

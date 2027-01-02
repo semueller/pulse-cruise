@@ -118,3 +118,37 @@ export class CruiseController {
     return { output: this.out, state };
   }
 }
+
+// Passive ride recorder: tracks pedalling state and heart-rate safety ceiling without commanding the bike.
+export class RecordController {
+  constructor({ ceiling }) {
+    this.ceiling = ceiling;
+    this.passive = true;
+    this.warming = false;
+    this.out = null;
+    this.filtered = null;
+    this.lastT = null;
+    this.lastHrT = null;
+    this.state = 'recording';
+  }
+
+  setTarget(_target, ceiling) { this.ceiling = ceiling; }
+  adopt(value) { if (value !== null && value !== undefined) this.out = value; }
+  resume() { this.filtered = this.lastT = this.lastHrT = null; }
+
+  update({ t, hr, hrT, cadence, level }) {
+    const dt = this.lastT === null ? 1 : clamp(t - this.lastT, 0, 5);
+    this.lastT = t;
+    if (level !== undefined && level !== null) this.out = level;
+    if (hrT !== undefined && hrT !== null && hr && (this.lastHrT === null || hrT > this.lastHrT - 1e-9)) this.lastHrT = hrT;
+    const have = !!hr && this.lastHrT !== null && t - this.lastHrT <= T.hrStale;
+    if (have) {
+      const a = 1 - Math.exp(-dt / 4);
+      this.filtered = this.filtered === null ? hr : this.filtered + a * (hr - this.filtered);
+    }
+    if (have && this.filtered >= this.ceiling) this.state = 'too-high';
+    else if (cadence !== undefined && cadence < T.minCadence) this.state = 'not-pedalling';
+    else this.state = have ? 'recording' : 'no-hr';
+    return { output: this.out, state: this.state };
+  }
+}

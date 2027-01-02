@@ -149,3 +149,21 @@ test('time in zones, weekly volume, and date range filtering work across multi-m
   assert.equal(d30.totals.rides, 2);
   assert.equal(d30.refHr, all.refHr, 'refHr stays consistent across range switches');
 });
+
+test('passively recorded rides contribute to fitness, efficiency, drift, and volume trends', () => {
+  const rider = new Rider({ rest: 65, gain: 0.8, tau: 50, delay: 15, drift: 0.08 });
+  const rows = [];
+  let dist = 0, wSum = 0;
+  for (let t = 1; t <= 1200; t++) {
+    const lvl = t < 600 ? 3 : 4, w = 44 + 16 * lvl, hr = rider.step(w);
+    dist += 7.5; wSum += w;
+    if (t % 5 === 0) rows.push([t, Math.round(hr * 10) / 10, null, w, 80 + (t % 3), lvl, Math.round(dist)]);
+  }
+  const recRide = { id: BASE_ID, seconds: 1200, metres: Math.round(dist), power: wSum / 1200, level: 3.5, mode: 'record' };
+  const s = summarizeTrends([recRide], new Map([[BASE_ID, { unit: 'level', rows }]]), { zones: ZONES });
+  assert.equal(s.totals.rides, 1);
+  assert.equal(s.fitness.points.length, 1);
+  assert.equal(s.fitness.points[0].ride.program, 'Recorded');
+  assert.equal(s.efficiency.points.length, 1);
+  assert.equal(s.drift.points.length, 1);
+});

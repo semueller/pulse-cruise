@@ -20,6 +20,7 @@ test('numbers use the phone\'s decimal sign', () => {
   const r = { seconds: 1800, metres: 12345, power: 111.6, level: 5.25 };
   assert.deepEqual(describe(r, 'de-DE'), { km: '12,35', line: '30:00 · 24,7 km/h · 112 W · level 5,3', note: 'Average power 112 W, average resistance level 5,3' });
   assert.equal(describe(r, 'en-GB').km, '12.35');
+  assert.equal(describe({ ...r, mode: 'record' }, 'en-GB').line, 'Recorded · 30:00 · 24.7 km/h · 112 W · level 5.3');
   assert.deepEqual(describe({ seconds: 90, metres: 0, power: null, level: null }, 'en'), { km: null, line: '1:30', note: '' });
 });
 test('rides: short ones dropped, continued ones replaced, entered ones leave the list', () => {

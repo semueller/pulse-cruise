@@ -44,3 +44,14 @@ test('reconnects by itself and takes control again', async () => {
   await new Promise((r) => setTimeout(r, 1300));
   assert.deepEqual(st, ['connected', 'reconnecting', 'connected']); assert.equal(f.writes.length, 4); b.close();
 });
+test('passive mode listens to bike data without taking control, even across reconnects', async () => {
+  const f = fake(), got = []; const b = new Bike({ passive: true, onData: (d) => got.push(d) });
+  await b.connect();
+  assert.equal(f.writes.length, 0);
+  f.data.emit(0x64, 0x02, 0xC4, 0x09, 0xA0, 0x00, 0x03, 0x00, 0x5A, 0x00, 0x8A);
+  assert.deepEqual(got, [{ speed: 25, cadence: 80, resistance: 3, power: 90, hr: 138 }]);
+  f.device.gatt.connected = false; f.device.dispatchEvent(new Event('gattserverdisconnected'));
+  await new Promise((r) => setTimeout(r, 1300));
+  assert.equal(f.writes.length, 0);
+  b.close();
+});

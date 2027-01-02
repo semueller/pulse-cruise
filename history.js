@@ -50,7 +50,8 @@ export function toCsv(rides, curves) {
   for (const r of [...rides].sort((a, b) => a.id - b.id)) {
     const c = curves.get(r.id), start = new Date(r.id).toISOString();
     const rows = c?.rows.length ? c.rows : [[r.seconds, null, null, r.power, null, r.level, r.metres]];
-    for (const row of rows) lines.push([start, ...row.slice(0, 7).map(cell), c?.unit ?? (r.level === null ? '' : 'level'), r.program ?? '', r.feel ?? '', cell(row[TARGET_W])].join(','));
+    const prog = r.mode === 'record' ? 'record' : (r.program ?? '');
+    for (const row of rows) lines.push([start, ...row.slice(0, 7).map(cell), c?.unit ?? (r.level === null ? '' : 'level'), prog, r.feel ?? '', cell(row[TARGET_W])].join(','));
   }
   return `${lines.join('\n')}\n`;
 }
@@ -71,15 +72,18 @@ export function fromCsv(text) {
     const tw = at[11] >= 0 ? parseNum(f[at[11]] ?? '') : null;
     if (tw !== null) n.push(tw);
     if (!Number.isFinite(id) || n[T] === null) continue;
-    const g = found.get(id) ?? { unit: ['W', 'level', '%'].includes(f[at[8]]) ? f[at[8]] : '', program: /^P\d+$/.test(f[at[9]]) ? f[at[9]] : null, feel: Object.hasOwn(FEEL, f[at[10]] ?? '') ? f[at[10]] : null, wattsMode: false, rows: [] };
+    const progCell = f[at[9]] ?? '', isRec = progCell.toLowerCase() === 'record';
+    const g = found.get(id) ?? { unit: ['W', 'level', '%'].includes(f[at[8]]) ? f[at[8]] : '', program: /^P\d+$/.test(progCell) ? progCell : null, feel: Object.hasOwn(FEEL, f[at[10]] ?? '') ? f[at[10]] : null, wattsMode: false, recordMode: isRec, rows: [] };
+    if (isRec) g.recordMode = true;
     if (tw !== null) g.wattsMode = true;
     g.rows.push(n); found.set(id, g);
   }
-  return [...found].map(([id, { unit, program, feel, wattsMode, rows }]) => {
+  return [...found].map(([id, { unit, program, feel, wattsMode, recordMode, rows }]) => {
     rows.sort((a, b) => a[T] - b[T]);
     const last = rows.at(-1);
+    const mode = recordMode ? 'record' : wattsMode ? 'watts' : null;
     return {
-      ride: { id, seconds: last[T], metres: last[METRES] ?? 0, power: mean(rows, WATTS), level: unit === 'level' ? mean(rows, EFFORT) : null, trend: wattsOnTarget(rows), entered: true, ...(program && { program }), ...(feel && { feel }), ...(wattsMode && { mode: 'watts' }) },
+      ride: { id, seconds: last[T], metres: last[METRES] ?? 0, power: mean(rows, WATTS), level: unit === 'level' ? mean(rows, EFFORT) : null, trend: mode ? null : wattsOnTarget(rows), entered: true, ...(program && { program }), ...(feel && { feel }), ...(mode && { mode }) },
       curve: rows.length > 1 ? { unit, rows } : null,
     };
   });

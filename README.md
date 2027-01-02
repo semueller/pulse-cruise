@@ -20,7 +20,7 @@ Tested on a Christopeit ET 6: effort control, console level changes and start/st
 
 ## Programs
 
-P1 holds one target. P2 to P13 are the shapes printed on the ET 6 console. You can train by **Heart rate** (each bar maps between your min and max bpm; pick directly or by zone) or by **Watts** (each bar aims for a wattage target while your heart-rate safety limit stays active, with a dual-axis watts and heart-rate chart).
+P1 holds one target. P2 to P13 are the shapes printed on the ET 6 console. You can train by **Heart rate** (each bar maps between your min and max bpm; pick directly or by zone), train by **Watts** (each bar aims for a wattage target while your heart-rate safety limit stays active, with a dual-axis watts and heart-rate chart), or **Record** passively (log heart rate, watts, resistance level, cadence and distance without sending commands, e.g. to record a free ride or a program running on the bike console).
 
 In heart-rate mode, each bar gets one steady effort, chosen so that heart rate should settle near the bar, and your heart-rate response (bpm/W, lag, delay) is refined automatically from your saved rides. It changes within a bar only when heart rate is about to leave the range, so heart rate follows the shape loosely. A narrow range leaves few resistance levels to choose from.
 

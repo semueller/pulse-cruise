@@ -46,6 +46,15 @@ test('wattage ride survives CSV round trip without affecting HR trend', () => {
   assert.equal(back.ride.trend, null);
   assert.deepEqual(back.curve.rows, wr);
 });
+test('recorded ride survives CSV round trip with mode=record and null targets', () => {
+  const rr = Array.from({ length: 120 }, (_, i) => [(i + 1) * 5, 138, null, 92, 80, 3, (i + 1) * 35]);
+  const r = { id: 1.6e12, seconds: 600, metres: 4200, power: 92, level: 3, trend: null, entered: true, mode: 'record', feel: 'right' };
+  const csv = toCsv([r], new Map([[r.id, { unit: 'level', rows: rr }]]));
+  assert.ok(csv.includes(',level,record,right,'));
+  const back = fromCsv(csv)[0];
+  assert.deepEqual(back.ride, r);
+  assert.deepEqual(back.curve.rows, rr);
+});
 test('curve over the program: averaged, gaps kept, scale holds every reading', () => {
   const c = Array.from({ length: 30 }, (_, t) => [t, t % 2 ? 131 : 129]);
   assert.deepEqual(smooth(c, 10), [[9, 130], [19, 130], [29, 130]]); assert.deepEqual(smooth([[0, 130], [1, null], [2, null], [3, 140]], 10), [[0, 130], [1, null], [3, 140]]); assert.deepEqual(smooth([], 10), []);

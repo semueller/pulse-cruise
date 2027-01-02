@@ -49,7 +49,7 @@ class Link {
 }
 
 export class Bike extends Link {
-  constructor(opts) { super(opts); this.onData = opts.onData ?? (() => {}); this.onTarget = opts.onTarget ?? (() => {}); this.onRun = opts.onRun ?? (() => {}); this.own = {}; this.seen = {}; }
+  constructor(opts = {}) { super(opts); this.passive = !!opts.passive; this.onData = opts.onData ?? (() => {}); this.onTarget = opts.onTarget ?? (() => {}); this.onRun = opts.onRun ?? (() => {}); this.own = {}; this.seen = {}; }
   // The advertised name is not documented. By default list only devices that announce a service
   // used by exercise equipment (or a known console name); `all` lists everything nearby.
   async connect(all = false) {
@@ -72,7 +72,7 @@ export class Bike extends Link {
       }
     }
     this.standard = !!this.cp;
-    if (this.cp) await this.takeControl();
+    if (this.cp && !this.passive) await this.takeControl();
   }
 
   async handle(service, id, c) {

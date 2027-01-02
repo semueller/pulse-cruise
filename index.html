@@ -54,6 +54,7 @@
     <h1>Pulse Cruise</h1>
     <p class="lead">Set a heart rate. The bike adjusts itself to keep you there.</p>
     <button id="connectBike" class="big">Connect bike</button>
+    <button id="connectRecord" class="big quiet setupSub">Record a bike workout</button>
     <p id="bikeHint" class="hint">Close Kinomap first. The bike shows its Bluetooth number on the console when it powers up; look for that in the list.</p>
     <button id="connectAll" class="link">Not in the list? Show all Bluetooth devices</button><br>
     <button id="demo" class="link">Try it without a bike</button>
@@ -72,6 +73,12 @@
     <div class="mode" role="group" aria-label="Train by">
       <button id="modeHr" aria-pressed="true">Heart rate</button>
       <button id="modeWatts" aria-pressed="false">Watts</button>
+      <button id="modeRecord" aria-pressed="false">Record</button>
+    </div>
+    <div id="recordBox" class="recordBox" hidden>
+      <p>Logs heart rate, watts, resistance level, cadence and distance while the bike runs on its own. No commands are sent to the bike.</p>
+      <p class="hint">To test a program on the bike console (such as pulse P18–P22 or watts P23), pick it on the bike before connecting Bluetooth — Reset is locked while connected.</p>
+      <p id="recordControlWarn" class="hint" hidden>Connected in app-control mode. <button id="disconnectForConsole" class="link inline">Disconnect to set bike console</button></p>
     </div>
     <div id="zones" class="zones" role="group" aria-label="Heart rate zones"></div>
     <p id="zoneHint" class="hint" role="status"></p>
@@ -79,7 +86,7 @@
       <div class="target" id="minBox"><button id="minDown" aria-label="Lower minimum">−</button><div><span id="min">105</span><small id="minLabel"></small></div><button id="minUp" aria-label="Raise minimum">+</button></div>
       <div class="target"><button id="down" aria-label="Lower target">−</button><div><span id="target">125</span><small id="targetLabel"></small></div><button id="up" aria-label="Raise target">+</button></div>
     </div>
-    <h2>Program</h2>
+    <h2 id="progHead">Program</h2>
     <button id="progBtn" class="pick" aria-expanded="false" aria-controls="progList"><span class="pickTop"><span id="progName"></span><span id="progChange" class="change">Change</span></span><span id="progBars"></span></button>
     <div id="progList" class="progs" hidden></div>
     <div id="progSet" hidden>
@@ -138,8 +145,8 @@
     <summary>Settings</summary>
     <label>Safety limit, bpm <input id="ceiling" type="number" inputmode="numeric" min="90" max="220"></label>
     <p class="hint">At this heart rate the bike drops to its easiest setting straight away.</p>
-    <label><span>Hardest effort, <span class="u"></span></span> <input id="max" type="number" inputmode="decimal"></label>
-    <label><span>Warm-up effort, <span class="u"></span></span> <input id="start" type="number" inputmode="decimal"></label>
+    <label id="maxRow"><span>Hardest effort, <span class="u"></span></span> <input id="max" type="number" inputmode="decimal"></label>
+    <label id="startRow"><span>Warm-up effort, <span class="u"></span></span> <input id="start" type="number" inputmode="decimal"></label>
     <label>Cooldown, bpm <input id="cool" type="number" inputmode="numeric" min="80" max="180"></label>
     <button id="editHr" class="link">Heart rate zones</button>
     <p id="riderText" class="hint"></p>

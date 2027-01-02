@@ -1,5 +1,5 @@
 // The two history charts, drawn as SVG. Every value that reaches the markup is a number or a date.
-import { T, HR, TARGET, WATTS, TARGET_W } from './history.js';
+import { T, HR, TARGET, WATTS, EFFORT, TARGET_W } from './history.js';
 import { clockText } from './totals.js';
 
 const day = (id) => new Date(id).toLocaleDateString([], { day: 'numeric', month: 'short' });
@@ -102,20 +102,21 @@ export function drawRide(el, readout, rows) {
   if (!w) return;
   const path = (i, Y) => { let d = '', pen = false; for (const r of rows) { if (r[i] === null || r[i] === undefined) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${X(r[T]).toFixed(1)} ${Y(r[i]).toFixed(1)}`; pen = true; } return d; };
   const values = (i) => rows.map((r) => r[i]).filter((v) => v !== null && v !== undefined);
-  const wGoal = values(TARGET_W).length > 0;
+  const wGoal = values(TARGET_W).length > 0, hrGoal = !wGoal && values(TARGET).length > 0;
   const strip = (name, i, goalCol, top, height) => {
     const extra = goalCol !== null ? values(goalCol) : [];
     const v = [...values(i), ...extra]; if (!v.length) return '';
     const s = scale(Math.min(...v), Math.max(...v)), Y = (u) => top + 20 + height - ((u - s.a) / (s.b - s.a)) * height;
     return `<text x="0" y="${top + 8}">${name}</text>${grid(s, Y, x0, w)}${goalCol !== null ? `<path class="goal" d="${path(goalCol, Y)}"/>` : ''}<path class="line" d="${path(i, Y)}"/>`;
   };
-  el.innerHTML = `<svg width="${w}" height="282" role="img" aria-label="Heart rate and power during this ride">${strip(wGoal ? 'Heart rate, bpm' : 'Heart rate, bpm (dashed: target)', HR, wGoal ? null : TARGET, 2, 90)}${strip(wGoal ? 'Power, W (dashed: target)' : 'Power, W', WATTS, wGoal ? TARGET_W : null, 138, 90)}
+  el.innerHTML = `<svg width="${w}" height="282" role="img" aria-label="Heart rate and power during this ride">${strip(hrGoal ? 'Heart rate, bpm (dashed: target)' : 'Heart rate, bpm', HR, hrGoal ? TARGET : null, 2, 90)}${strip(wGoal ? 'Power, W (dashed: target)' : 'Power, W', WATTS, wGoal ? TARGET_W : null, 138, 90)}
     <line class="cross" y1="14" y2="252" hidden/><text x="${x0}" y="276">0:00</text><text x="${w}" y="276" text-anchor="end">${clockText(end)}</text></svg>`;
   const cross = el.querySelector('.cross');
   touch(el, (x) => {
     const t = ((x - x0) / (w - x0)) * end, r = rows.reduce((b, q) => (Math.abs(q[T] - t) < Math.abs(b[T] - t) ? q : b));
     cross.removeAttribute('hidden'); cross.setAttribute('x1', X(r[T])); cross.setAttribute('x2', X(r[T]));
-    readout.textContent = `${clockText(r[T])}: ${r[HR] ?? '--'} bpm, ${r[WATTS] === null ? '--' : Math.round(r[WATTS])} W`;
+    const eff = r[EFFORT] !== null && r[EFFORT] !== undefined ? `, level ${r[EFFORT]}` : '';
+    readout.textContent = `${clockText(r[T])}: ${r[HR] ?? '--'} bpm, ${r[WATTS] === null ? '--' : Math.round(r[WATTS])} W${eff}`;
   });
 }
 
@@ -147,12 +148,94 @@ export function drawCourse(c, { goals, total, curve, lo, hi, band, marks, runnin
   if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
   const g = c.getContext('2d');
   g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h); g.textBaseline = 'middle'; g.lineJoin = 'round';
-  const left = 36, wattsMode = mode === 'watts';
-  const right = wattsMode ? 36 : 1, plotW = w - left - right;
-  const low = !wattsMode && h >= 100 ? Math.min(44, h * 0.18) : 0;
-  const foot = wattsMode && h >= 90 ? 16 : 0;
+  const left = 36, wattsMode = mode === 'watts', recMode = mode === 'record';
+  const right = wattsMode || recMode ? 36 : 1, plotW = w - left - right;
+  const low = !wattsMode && h >= 100 ? Math.min(recMode ? 38 : 44, h * 0.18) : 0;
+  const foot = (wattsMode || (recMode && !low)) && h >= 90 ? 16 : 0;
   const plot = h - (low ? low + 10 : foot);
   const X = (t) => left + (t / total) * plotW;
+
+  if (recMode) {
+    const stepSize = Math.max(10, (total / Math.max(1, plotW)) * 2);
+    const curT = nowAt ?? curve.at(-1)?.[0];
+    if (running && curT !== undefined && curT > 0 && curT < total) {
+      const nx = X(curT);
+      g.strokeStyle = '#eef5f133'; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath();
+      g.moveTo(nx, 2); g.lineTo(nx, h - (foot ? foot + 2 : 2)); g.stroke(); g.setLineDash([]);
+    }
+
+    // Left axis: Heart rate (white)
+    const hrSeen = curve.map((p) => p[1]).filter((v) => v !== null && v !== undefined);
+    let hrLo = hrSeen.length ? Math.min(...hrSeen) : (hrBounds ? hrBounds[0] : 100);
+    let hrHi = hrSeen.length ? Math.max(...hrSeen) : (hrBounds ? hrBounds[1] : 150);
+    if (hrHi - hrLo < 16) { const mid = (hrLo + hrHi) / 2; hrLo = mid - 8; hrHi = mid + 8; }
+    const hs = courseScale(hrLo, hrHi, curve, 1);
+    if (ceiling && hrSeen.length && Math.max(...hrSeen) >= ceiling - 12) hs.top = Math.max(hs.top, ceiling + 4);
+    const YH = (v) => plot - ((Math.max(hs.bottom, v) - hs.bottom) / (hs.top - hs.bottom)) * plot;
+
+    const hrTop = Math.round(hrHi / 5) * 5, hrBot = Math.round(hrLo / 5) * 5;
+    g.fillStyle = '#eef5f1'; g.font = '600 13px system-ui, sans-serif'; g.textAlign = 'left';
+    g.fillText(hrTop, 0, Math.min(plot - 8, Math.max(8, YH(hrTop))));
+    if (hrTop - hrBot >= 10) g.fillText(hrBot, 0, Math.min(plot - 8, Math.max(8, YH(hrBot))));
+
+    if (ceiling && ceiling <= hs.top && ceiling >= hs.bottom) {
+      const cy = YH(ceiling);
+      g.strokeStyle = '#ff8f70aa'; g.lineWidth = 1.25; g.setLineDash([3, 4]); g.beginPath();
+      g.moveTo(left, cy); g.lineTo(left + plotW, cy); g.stroke(); g.setLineDash([]);
+    }
+
+    // Right axis: Power in watts (mint)
+    const wSeen = curve.map((p) => p[4]).filter((v) => v !== null && v !== undefined);
+    let wLo = wSeen.length ? Math.min(...wSeen) : 60;
+    let wHi = wSeen.length ? Math.max(...wSeen) : 120;
+    if (wHi - wLo < 20) { const mid = Math.max(20, (wLo + wHi) / 2); wLo = Math.max(0, mid - 10); wHi = mid + 10; }
+    const ws = courseScale(wLo, wHi, curve, 4);
+    const YW = (v) => plot - ((Math.max(ws.bottom, v) - ws.bottom) / (ws.top - ws.bottom)) * plot;
+
+    const wTop = Math.round(wHi / 5) * 5, wBot = Math.round(wLo / 5) * 5;
+    g.fillStyle = '#6fe0a5'; g.font = '600 13px system-ui, sans-serif'; g.textAlign = 'right';
+    g.fillText(`${wTop}`, w, Math.min(plot - 8, Math.max(8, YW(wTop))));
+    if (wTop - wBot >= 15) g.fillText(`${wBot}`, w, Math.min(plot - 8, Math.max(8, YW(wBot))));
+
+    const wPts = smooth(curve, stepSize, 4);
+    if (wPts.length) {
+      const wLine = new Path2D(); let pen = false, lastW = null;
+      for (const [t, v] of wPts) { if (v === null) { pen = false; continue; } wLine[pen ? 'lineTo' : 'moveTo'](X(t), YW(v)); pen = true; lastW = [t, v]; }
+      g.lineCap = 'round'; g.strokeStyle = '#10201f'; g.lineWidth = 4.5; g.stroke(wLine);
+      g.strokeStyle = '#6fe0a5'; g.lineWidth = 2.25; g.stroke(wLine);
+      if (running && lastW) {
+        g.beginPath(); g.arc(Math.min(left + plotW - 6, X(lastW[0])), Math.max(6, Math.min(plot - 6, YW(lastW[1]))), 4.5, 0, 7);
+        g.fillStyle = '#6fe0a5'; g.fill(); g.strokeStyle = '#10201f'; g.lineWidth = 2; g.stroke();
+      }
+    }
+
+    const hrPts = smooth(curve, stepSize, 1);
+    if (hrPts.length) {
+      const hLine = new Path2D(); let pen = false, lastH = null;
+      for (const [t, v] of hrPts) { if (v === null) { pen = false; continue; } hLine[pen ? 'lineTo' : 'moveTo'](X(t), YH(v)); pen = true; lastH = [t, v]; }
+      g.lineCap = 'round'; g.strokeStyle = '#10201f'; g.lineWidth = 6.5; g.stroke(hLine);
+      g.strokeStyle = '#eef5f1'; g.lineWidth = 2.75; g.stroke(hLine);
+      if (running && lastH) {
+        g.beginPath(); g.arc(Math.min(left + plotW - 6, X(lastH[0])), Math.max(6, Math.min(plot - 6, YH(lastH[1]))), 6, 0, 7);
+        g.fillStyle = '#eef5f1'; g.fill(); g.strokeStyle = '#10201f'; g.lineWidth = 2.5; g.stroke();
+      }
+    }
+
+    // Bottom strip: bike-reported resistance level
+    if (low) {
+      g.fillStyle = '#a3bab4'; g.font = '12px system-ui, sans-serif'; g.textAlign = 'left'; g.fillText(unit, 0, h - 7);
+      g.fillStyle = '#6fe0a5'; g.textAlign = 'right'; g.fillText('W', w, h - 7);
+      g.fillStyle = '#35504c'; g.fillRect(left, h - 1, plotW, 1);
+      const peakEffort = curve.length ? Math.max(...curve.map((p) => p[3] ?? 0)) : 0;
+      const most = Math.max(maxEffort ?? 6, peakEffort, 6), L = (v) => h - 1 - ((v ?? 0) / most) * (low - 1);
+      if (curve.length && peakEffort > 0) {
+        g.fillStyle = '#4c7a72'; g.beginPath(); g.moveTo(X(curve[0][0]), h - 1);
+        curve.forEach((p, i) => { g.lineTo(X(p[0]), L((curve[i - 1] ?? p)[3])); g.lineTo(X(p[0]), L(p[3])); });
+        g.lineTo(X(curve.at(-1)[0]), h - 1); g.fill();
+      }
+    }
+    return;
+  }
 
   // Primary y-axis (HR in HR mode, Watts in watts mode)
   const col = wattsMode ? 4 : 1;

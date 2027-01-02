@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ConsoleSync } from '../sync.js';
-import { CruiseController } from '../controller.js';
+import { ConsoleSync, LevelReader } from '../sync.js';
+import { CruiseController, RecordController } from '../controller.js';
 import { METHODS, parseStatus } from '../protocol.js';
 
 const feed = (s, raw, a, b) => { let hit = null; for (let t = a; t < b; t++) hit = s.report(raw, t) ?? hit; return hit; };
@@ -48,4 +48,26 @@ test('a lost level command is noticed, a rider\'s press is not mistaken for one'
   s.sent(1, 12); run(2, 13, 17); assert.equal(s.lost(17), false); run(2, 17, 19); assert.equal(s.lost(19), true); assert.equal(s.actual, 2);
   s.sent(1, 19); run(1, 21, 30); assert.equal(s.lost(30), false); assert.equal(s.settled, true);
   s.sent(3, 30); run(1, 31, 32); run(4, 32, 40); assert.equal(s.lost(40), false); // went somewhere else: the rider
+});
+test('LevelReader decodes 1x and 10x bike resistance reports without sent commands', () => {
+  const status = new LevelReader({ max: 24, defaultScale: 10 });
+  assert.equal(status.report(20), 2);
+  assert.equal(status.report(30), 3);
+  const data1x = new LevelReader({ max: 24, defaultScale: 1 });
+  assert.equal(data1x.report(3), 3);
+  assert.equal(data1x.report(10), 10);
+  const data10x = new LevelReader({ max: 24, defaultScale: 1 });
+  assert.equal(data10x.report(20, 10), 2); // hinted from 2ada status
+  assert.equal(data10x.report(30), 3);     // > 24 locks 10x permanently
+  assert.equal(data10x.report(20), 2);
+});
+test('RecordController tracks pedalling, level, missing HR, and safety limit passively', () => {
+  const c = new RecordController({ ceiling: 180 });
+  assert.equal(c.passive, true);
+  assert.deepEqual(c.update({ t: 1, cadence: 80, level: 3 }), { output: 3, state: 'no-hr' });
+  assert.deepEqual(c.update({ t: 2, hr: 135, hrT: 2, cadence: 80 }), { output: 3, state: 'recording' });
+  assert.deepEqual(c.update({ t: 3, hr: 135, hrT: 3, cadence: 0 }), { output: 3, state: 'not-pedalling' });
+  let r;
+  for (let t = 4; t < 25; t++) r = c.update({ t, hr: 190, hrT: t, cadence: 80, level: 5 });
+  assert.deepEqual(r, { output: 5, state: 'too-high' });
 });

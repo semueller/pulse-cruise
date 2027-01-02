@@ -45,3 +45,21 @@ export class StuckConsole {
     return this.stuck;
   }
 }
+
+// Decodes the bike's own resistance level when passively recording (no sent commands to calibrate scale).
+// Machine status (2ada) reports level * 10; bike data (2ad2) reports either level or level * 10.
+export class LevelReader {
+  constructor({ max = 24, defaultScale = 1 } = {}) {
+    this.max = max; this.defaultScale = defaultScale; this.scale = null; this.value = null;
+  }
+  reset() { this.value = null; }
+  report(raw, hintScale = null) {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    if (raw % 10 !== 0) this.scale = 1;
+    else if (raw > this.max) this.scale = 10;
+    const s = this.scale ?? hintScale ?? this.defaultScale;
+    const v = Math.round((raw / s) * 10) / 10;
+    this.value = v;
+    return v;
+  }
+}

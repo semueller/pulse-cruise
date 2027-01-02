@@ -19,10 +19,14 @@ export function paint(v) {
   set('lvHr', main ?? '--'); $('lvHr').classList.toggle('over', v.over);
   const tagText = v.zoneLabel ?? (v.zone > 0 ? `Z${v.zone}` : '');
   show('lvZone', !!tagText); set('lvZone', tagText); $('lvZone').className = `zoneTag${v.zone > 0 ? ` z${v.zone}` : ''}`;
-  const tol = v.tol ?? 3, away = main === null ? null : v.goal - main;
-  set('lvGoal', v.goal);
-  $('lvGoal').className = away === null ? '' : away > tol ? 'up' : away < -tol ? 'down' : 'on';
-  set('lvGoalZone', v.goalLabel);
+  const hasGoal = v.goal !== null && v.goal !== undefined && v.goal !== '';
+  show('lvGoal', hasGoal);
+  if (hasGoal) {
+    const tol = v.tol ?? 3, away = main === null ? null : v.goal - main;
+    set('lvGoal', v.goal);
+    $('lvGoal').className = away === null ? '' : away > tol ? 'up' : away < -tol ? 'down' : 'on';
+  }
+  set('lvGoalZone', v.goalLabel ?? '');
 
   set('lvClock', v.clock[0]); set('lvClockLabel', v.clock[1]);
   set('lvAsideLabel', v.aside[0]); set('lvAside', v.aside[2]); $('lvAside').className = v.phase === 'ride' ? v.aside[1] : 'words';
@@ -37,6 +41,7 @@ export function paint(v) {
 
   $('lvLevelBox').className = `level ${v.tone}`; set('lvLevel', v.level); set('lvLevelName', v.levelName); set('lvNote', v.note);
   $('lvLevel').className = String(v.level).length > 2 ? 'long' : '';
+  show('lvEasier', !v.recording); show('lvHarder', !v.recording);
   $('lvEasier').disabled = !v.canEasier;
   $('lvHarder').disabled = !v.canHarder;
 
@@ -46,9 +51,9 @@ export function paint(v) {
   ['lvWatts', 'lvRpm', 'lvKm'].forEach((id, i) => set(id, v.stats[i]));
 
   const on = !v.paused, riding = on && v.phase === 'ride';
-  show('lvAdjust', riding); set('lvAdjust', v.adjusting ? 'Done' : v.steady ? 'Adjust goal' : 'Adjust range');
+  show('lvAdjust', riding && !v.recording); set('lvAdjust', v.adjusting ? 'Done' : v.steady ? 'Adjust goal' : 'Adjust range');
   show('lvStop', on && v.phase !== 'cool'); show('lvBegin', on && v.phase === 'warm');
   show('lvFinish', on && v.phase === 'cool'); show('lvMore', on && v.phase === 'cool'); set('lvMore', v.more);
-  show('lvContinue', v.paused); show('lvCool', v.paused && v.phase !== 'cool'); show('lvEnd', v.paused);
+  show('lvContinue', v.paused); show('lvCool', v.paused && v.phase !== 'cool' && !v.recording); show('lvEnd', v.paused || (on && v.recording));
   drawCourse($('lvCourse'), v.course);
 }
